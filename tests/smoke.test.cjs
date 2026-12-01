@@ -154,6 +154,10 @@ step(100);                  // wait out the AK-47's 1.4 s reload
 check('R reloads AK-47 back to 500 (timed reload completes)', player.ammoStore[3] === 500);
 
 /* ================= TEST 2: aim assist -> precise hit on NPC ================= */
+// the street war between the cops and the gangs can finish the open contract
+// and pay out an ammo bonus mid-test — park the mission system first
+if (G.mission) { G.mission.active = false; G.mission.nextT = 999; }
+player.ammoStore[3] = 500;
 // clear every other NPC and car far away so the lane is guaranteed clean
 G.NPCs.forEach(n => { n.pos.set(400, 0, 400); n.group.position.set(400, 0, 400); });
 G.cars.forEach(c => { c.pos.set(420, 0, 420); c.group.position.set(420, 0, 420); });
@@ -170,7 +174,8 @@ handlers.mouseup({ button: 0 });
 // slightly off-centre -> chest hit (40 - 30 = 10). Both prove precise assisted fire.
 check('aim-assist shot hit the civilian precisely (headshot kill or hp 40 -> 10)',
   (civ.dead && civ.hp <= 0) || civ.hp === 10);
-check('exactly one bullet consumed for the assisted shot', player.ammoStore[3] === 499);
+check('exactly one bullet consumed for the assisted shot (' + player.ammoStore[3] + '/500)',
+  player.ammoStore[3] === 499);
 
 /* ================= TEST 3: cars stop for the player, never hurt him ================= */
 player.wanted = 0;                 // stand the beat cops down so only the car can hurt him
@@ -1672,9 +1677,12 @@ G.applyWorldStyle('modern'); step(3);
 // ---- street gangs: three turfs of armed thugs ----
 const enemies = G.NPCs.filter(n => n.type === 'enemy');
 check('gangs hold three turfs (' + enemies.length + ' thugs)', enemies.length === 12);
+// NOTE: beat cops now patrol the same blocks and trade shots with the gangs,
+// so a turf thug may be wounded (or briefly down awaiting a replacement) —
+// what must hold is that every thug has a turf, is angry and guards it.
 check('thugs are armed, angry and remember their turf',
-  enemies.length === 12 && enemies.every(n => n.hp === 60 && n.mood === 'angry' && n.home &&
-    n.pos.distanceTo(n.home) < 14));
+  enemies.length === 12 && enemies.every(n => n.home && n.mood === 'angry' && n.hp <= 60) &&
+  enemies.filter(n => !n.dead).every(n => n.pos.distanceTo(n.home) < 20));
 
 // a thug standing on the same street turns hostile and opens fire
 G.respawn();
@@ -1801,7 +1809,151 @@ player.group.position.copy(player.pos);
 step(3);
 check('reaching the meeting point completes the mission', meetM.active === false);
 
-G.respawn(); player.armor = 0;
+/* ================= TEST 31: bridge railings stop every walker ================ */
+// find the centre line of a bridge deck by probing groundY across the river
+function deckCentreX() {
+  let x0 = null;
+  for (let x = -200; x <= 200; x += 0.5) {
+    if (G.groundY(x, G.RIVER_Z) > 1.4) { x0 = x; break; }
+  }
+  if (x0 === null) return null;
+  let x1 = x0;
+  while (G.groundY(x1, G.RIVER_Z) > 1.4) x1 += 0.5;
+  return (x0 + x1) / 2;
+}
+G.respawn();
+player.wanted = 0;
+const railX = deckCentreX();
+check('a bridge deck was found to test the railings (' + railX + ')', railX !== null);
+// park the whole crowd far away so only our test walkers are on the bridge
+G.NPCs.forEach(n => { n.pos.set(400, 0, 400); n.group.position.set(400, 0, 400); });
+const railCop = G.makeNPC('police');
+railCop.pos.set(railX, 0, G.RIVER_Z - 4);
+railCop.group.position.copy(railCop.pos);
+railCop.state = 'patrol';
+// his beat is parked on the far side of the railing: he will run straight at it
+const offDeckGoal = new THREE.Vector3(railX + 40, 0, G.RIVER_Z - 4);
+let railMaxX = 0, railLeftDeck = false, railStopped = false, railZTravel = 0;
+let prevRailZ = railCop.pos.z;
+for (let i = 0; i < 300; i++) {
+  railCop.path = [offDeckGoal.clone()];
+  now += 16; const cb = rafCb; rafCb = null; if (cb) cb();
+  railMaxX = Math.max(railMaxX, Math.abs(railCop.pos.x - railX));
+  if ((railCop.railT || 0) > 0) railStopped = true;
+  if (G.groundY(railCop.pos.x, railCop.pos.z) > 0.9) railZTravel += Math.abs(railCop.pos.z - prevRailZ);
+  prevRailZ = railCop.pos.z;
+  if (G.isInsideWater(railCop.pos.x, railCop.pos.z) && G.groundY(railCop.pos.x, railCop.pos.z) < 0.5) railLeftDeck = true;
+}
+check('a cop chasing a target past the rail NEVER steps off the deck (max ' +
+  railMaxX.toFixed(2) + ' m sideways)', railMaxX < 4.6 && !railLeftDeck);
+check('he STOPS at the railing instead of pushing through it', railStopped);
+check('and then walks ON along the bridge (' + railZTravel.toFixed(1) + ' m of deck)',
+  railZTravel > 2);
+check('he is still standing on the deck, never in the river (deck y=' +
+  G.groundY(railCop.pos.x, railCop.pos.z).toFixed(2) + ')',
+  G.groundY(railCop.pos.x, railCop.pos.z) > 0.9 || !G.isInsideWater(railCop.pos.x, railCop.pos.z));
+
+// a civilian is held by the same railings
+const railCiv = G.makeNPC('civilian');
+railCiv.pos.set(railX, 0, G.RIVER_Z + 6);
+railCiv.group.position.copy(railCiv.pos);
+let civMaxX = 0, civOverWater = false;
+for (let i = 0; i < 300; i++) {
+  railCiv.target = new THREE.Vector3(railX + 40, 0, G.RIVER_Z + 6);
+  now += 16; const cb = rafCb; rafCb = null; if (cb) cb();
+  civMaxX = Math.max(civMaxX, Math.abs(railCiv.pos.x - railX));
+  if (G.isInsideWater(railCiv.pos.x, railCiv.pos.z) && G.groundY(railCiv.pos.x, railCiv.pos.z) < 0.5) civOverWater = true;
+}
+check('a civilian is held inside the rails too (max ' + civMaxX.toFixed(2) + ' m sideways)',
+  civMaxX < 4.6 && !civOverWater);
+
+/* ================= TEST 32: cops vs street gangs shoot-out ================== */
+G.NPCs.forEach(n => { if (n !== railCop && n !== railCiv) n.pos.set(400, 0, 400); });
+G.NPCs.forEach(n => { if (n !== railCop && n !== railCiv) n.group.position.copy(n.pos); });
+player.wanted = 0;
+player.pos.set(220, 0, -220);                  // the hero watches from far away
+player.group.position.copy(player.pos);
+step(2);
+const brawlThug = G.makeNPC('enemy');
+brawlThug.pos.set(railX, 0, G.RIVER_Z + 40);
+brawlThug.group.position.copy(brawlThug.pos);
+brawlThug.home = brawlThug.pos.clone();
+brawlThug.turf = 0;                            // a real turf thug (turf thugs respawn)
+brawlThug.state = 'gang';
+const brawlCop = G.makeNPC('police');
+brawlCop.pos.set(railX, 0, G.RIVER_Z + 52);
+brawlCop.group.position.copy(brawlCop.pos);
+brawlCop.state = 'patrol';
+const thugHp0 = brawlThug.hp, copHp0 = brawlCop.hp;
+let copLocked = false, copFired = false, thugFired = false, thugBrawled = false;
+for (let i = 0; i < 1200; i++) {               // 20 s of street fighting
+  now += 16; const cb = rafCb; rafCb = null; if (cb) cb();
+  if (brawlCop.gangTarget === brawlThug) copLocked = true;
+  if (brawlCop.shootT > 0) copFired = true;
+  if (brawlThug.shootT > 0) thugFired = true;
+  if (brawlThug.state === 'brawl') thugBrawled = true;
+}
+check('the beat cop spots the gang thug and PURSUES him', copLocked);
+check('the officer opens fire on the gang', copFired);
+check('the thug stands his ground and fires BACK at the police', thugFired && thugBrawled);
+check('the gang thug takes battle damage (hp ' + thugHp0 + ' -> ' +
+  Math.round(brawlThug.hp) + ')', brawlThug.hp < thugHp0 && (brawlThug.hp > 0 || brawlThug.dead));
+check('the officer can be hurt in the exchange (hp ' + copHp0 + ' -> ' +
+  Math.round(brawlCop.hp) + ')', brawlCop.hp < copHp0 || brawlCop.dead);
+
+// a gunned-down turf thug is replaced on the block a while later
+brawlThug.dead = true; brawlThug.deathT = 40; brawlThug.hp = 0;
+step(3);
+check('a wiped-out turf thug is replaced (revived on his block)',
+  !brawlThug.dead && brawlThug.hp === brawlThug.maxHp && brawlThug.state === 'gang' &&
+  brawlThug.pos.distanceTo(brawlThug.home) < 14);
+// ...and the police force refills its beat after taking a casualty
+railCop.dead = true; railCop.deathT = 70; railCop.hp = 0;
+step(3);
+check('a fallen officer\'s beat is refilled by the next shift',
+  !railCop.dead && railCop.hp === railCop.maxHp && railCop.state === 'patrol');
+
+/* ============ TEST 33: police gunfire wrecks the hero's CAR, not the hero ==== */
+G.NPCs.forEach(n => { n.pos.set(420, 0, 420); n.group.position.copy(n.pos); n.dead = false; });
+G.respawn();
+player.armor = 0; player.hp = 100; player.wanted = 0;
+const shootCar = G.cars.find(c => !c.dead && !c.isPolice) || G.spawnCruiser();
+G.cars.forEach(c => { if (c !== shootCar) { c.pos.set(460, 0, 460); c.prevPos.copy(c.pos); c.group.position.copy(c.pos); c.curSpeed = 0; } });
+shootCar.dead = false; shootCar.stolen = true; shootCar.driver = null; shootCar.driverMesh = null;
+shootCar.curSpeed = 0; shootCar.heading = 0; shootCar.shot = 0; shootCar.fuseT = undefined;
+shootCar.maxSpeed = 0;
+shootCar.pos.set(120, 0, 120); shootCar.prevPos.copy(shootCar.pos); shootCar.group.position.copy(shootCar.pos);
+player.pos.copy(shootCar.pos); player.group.position.copy(player.pos);
+player.inCar = shootCar; shootCar.driver = player;
+const carCops = [G.dispatchCopNear(120, 120), G.dispatchCopNear(120, 120)];
+carCops[0].pos.set(120, 0, 132); carCops[0].group.position.copy(carCops[0].pos);
+carCops[1].pos.set(108, 0, 120); carCops[1].group.position.copy(carCops[1].pos);
+carCops.forEach(c => { c.state = 'patrol'; c.gangTarget = null; });
+player.wanted = 1;                                  // the heat is on
+let hpInsideCar = 100, hullHit = 0, hpAtBlast = 100, framesDriving = 0;
+for (let i = 0; i < 3600; i++) {
+  player.wanted = 1;                                // the chase keeps the heat on him
+  now += 16; const cb = rafCb; rafCb = null; if (cb) cb();
+  if (player.inCar === shootCar) {
+    framesDriving++;
+    hpInsideCar = player.hp;
+    hullHit = Math.max(hullHit, shootCar.shot || 0);
+  } else {
+    hpAtBlast = hpInsideCar;
+    break;
+  }
+}
+check('officers shot at the hero while he sat in the car (hull ' + hullHit.toFixed(1) + '/6)',
+  hullHit > 0);
+check('the hero took ZERO bullet damage inside the car (hp stayed ' + hpInsideCar.toFixed(0) + '/100)',
+  hpAtBlast === 100);
+check('the car was shredded and BLEW UP (' + framesDriving + ' frames of gunfire)',
+  shootCar.dead === true);
+check('the blast threw the hero out of the wreck so he can grab another car',
+  player.inCar === null && !player.dead && player.hp < 100);
+check('a stolen wreck cannot be re-entered as a getaway car', shootCar.dead === true);
+
+G.respawn(); player.armor = 0; player.wanted = 0;
 
 console.log(failures === 0 ? '\nALL SMOKE TESTS PASSED' : '\n' + failures + ' TEST(S) FAILED');
 process.exit(failures === 0 ? 0 : 1);

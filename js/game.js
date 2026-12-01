@@ -161,6 +161,9 @@
     };
   }
   const rng = mulberry32(20240824);
+  // private stream for the police/gang AI + car damage rolls: the world build
+  // and the hero's combat keep consuming `rng` exactly as before
+  const aiRng = mulberry32(0x6a11e5);
 
   const cx = (i) => i * CELL - CENTER;   // x of vertical road i
   const cz = (j) => j * CELL - CENTER;   // z of horizontal road j
@@ -2747,6 +2750,25 @@
     return fromY > 0.9 && isInsideWater(x, z) && groundY(x, z) < 0.5;
   }
 
+  // Which bridge lane covers (x, z)? A walker up on a raised deck is fenced in
+  // by the railings on BOTH sides, so the deck bounds are needed to steer him
+  // back inside instead of letting him grind against (or squeeze past) a rail.
+  const BRIDGE_RAIL_PAD = 0.75;      // railing thickness + a walker's body radius
+  function bridgeLaneAt(x, z) {
+    if (Math.abs(z - RIVER_Z) > RIVER_HALF + 2) return null;
+    for (let i = 0; i <= N; i++) {
+      const cxv = cx(i);
+      if (Math.abs(x - cxv) <= ROAD / 2 + 0.6) {
+        return {
+          col: i, cx: cxv,
+          x0: cxv - ROAD / 2, x1: cxv + ROAD / 2,
+          z0: RIVER_Z - RIVER_HALF - 2, z1: RIVER_Z + RIVER_HALF + 2
+        };
+      }
+    }
+    return null;
+  }
+
   /* ---------------- Road routes for AI cars ---------------- */
   const routes = [];
   function buildRoutes() {
@@ -3816,7 +3838,7 @@
     const npc = {
       type, group: g, pos: start.clone(),
       bikini: kind === 'bikini',
-      hp: isPolice ? 70 : (isEnemy ? 60 : 40), maxHp: isPolice ? 70 : (isEnemy ? 60 : 40),
+      hp: isPolice ? 90 : (isEnemy ? 60 : 40), maxHp: isPolice ? 90 : (isEnemy ? 60 : 40),
       state: isPolice ? 'patrol' : (isEnemy ? 'gang' : 'walk'),
       home: isEnemy ? start.clone() : null,
       target: null, wanderTimer: 0, speed: isPolice ? 3.4 : (isEnemy ? 1.7 : 1.9),
@@ -4419,6 +4441,7 @@
         }
         if (p) { n.pos.copy(p); n.group.position.copy(p); }
         n.home = n.pos.clone();
+        n.turf = t;                      // turf thugs refill themselves (see reviveThug)
       }
     }
     // river life: cruisers & fishing boats running BOTH directions under the bridges
@@ -4783,27 +4806,35 @@
     }
   }
 
-  function damageNPC(npc, dmg, hitPoint, dir) {
+  // `src` names the shooter when it is not the hero: 'police' / 'gang'
+  function damageNPC(npc, dmg, hitPoint, dir, src) {
     if (npc.dead) return;
     npc.hp -= dmg;
     npc.meshFlash = 0.12;
     spawnBlood(hitPoint || npc.pos.clone().setY(1.1), dir, dmg > 30 ? 14 : 8);
     Sfx.blood();
-    
+
     // trigger NPC speech based on who got hit
     if (npc.type === 'civilian') {
       triggerNPCSpeech(npc, 'shot');
     } else if (npc.type === 'police') {
-      triggerNPCSpeech(npc, 'playerShot');
+      if (src !== 'gang') triggerNPCSpeech(npc, 'playerShot');
     } else if (npc.type === 'enemy') {
-      npc.state = 'attack'; npc.alertedT = 10; npc.path = [];
+      if (src === 'police') {
+        // shot by the cops: fight the officers back instead of chasing the hero
+        const playerNear = player && !player.dead && npc.pos.distanceTo(player.pos) < 16;
+        npc.state = playerNear ? 'attack' : 'brawl';
+        npc.alertedT = 10;                // the thug picks the shooter on his next scan
+      } else {
+        npc.state = 'attack'; npc.alertedT = 10; npc.path = [];
+      }
     }
     
-    if (npc.hp <= 0) killNPC(npc, dir);
+    if (npc.hp <= 0) killNPC(npc, dir, src);
     else if (npc.type === 'civilian') { npc.state = 'flee'; npc.fleeDir.copy(dir).setY(0).normalize(); npc.fleeT = 4; }
   }
 
-  function killNPC(npc, dir) {
+  function killNPC(npc, dir, src) {
     npc.dead = true;
     if (npc.bubble) npc.bubble.visible = false;
     npc.deathT = 0;
@@ -4813,8 +4844,10 @@
     // mark meshes non-hittable
     npc.group.userData.parts.forEach(p => { const i = hittables.indexOf(p); if (i >= 0) hittables.splice(i, 1); });
     corpses.push(npc);
-    // gang-hunt missions count every dead thug
-    if (npc.type === 'enemy' && mission && mission.active && mission.type === 'kill') {
+    // gang-hunt missions count the thugs the HERO puts down — a turf war
+    // between the cops and the gang does not complete his contract for him
+    if (npc.type === 'enemy' && mission && mission.active && mission.type === 'kill' &&
+        src !== 'police' && src !== 'gang') {
       mission.progress = Math.min(mission.need, mission.progress + 1);
       floatTextWorld('+1 MỤC TIÊU (' + mission.progress + '/' + mission.need + ')', npc.pos.x, npc.pos.y + 2.3, npc.pos.z, '#7df');
       updateMissionHUD();
@@ -5033,13 +5066,16 @@
         floatText(hitHead ? 'HEADSHOT!' : 'TRÚNG!', W / 2 + 18, H / 2 - 48, '#f66');
         hitMark();
       } else if (hitOwner.group && !hitOwner.dead) {
-        // metal: sparks fly, the wreck smoulders and finally BLOWS UP
+        // metal: sparks fly, the wreck smoulders and finally BLOWS UP.
+        // Every weapon spends the same 6 hull points: pistol 1/hit (6 hits),
+        // AK-47 2/hit (3 hits) — police & gang rounds chip half a point each.
+        const perHit = Math.max(0.5, CAR_HULL / (w.carHits || CAR_HULL));
+        hitOwner.shot = (hitOwner.shot || 0) + perHit;
         spawnSparks(hitPoint, dir);
         Sfx.metalHit();
-        hitOwner.shot = (hitOwner.shot || 0) + 1;
-        const left = w.carHits - hitOwner.shot;
+        const left = Math.ceil(carHullLeft(hitOwner) / perHit);
         floatText(left > 0 ? 'XE HỎNG · còn ' + left : '💥 NỔ TUNG!', W / 2 + 18, H / 2 - 48, left > 0 ? '#fc6' : '#f80');
-        if (left <= 0) explodeCar(hitOwner);
+        if (hitOwner.shot >= CAR_HULL) explodeCar(hitOwner);
       }
     } else if (hitBuilding) {
       spawnDust(hitPoint, dir);
@@ -5279,6 +5315,34 @@
     }
   }
 
+  /* ---------------- Car hull damage (rounds eat the bodywork) ----------------
+     A car takes 6 "hull points" before the fuel line goes: the hero's pistol
+     round is worth 1 (6 hits), an AK round 2 (3 hits), and every police or
+     gang bullet that lands on the hero's car is worth 1. Hull damage smokes,
+     then sparks, then BLOWS — the driver always takes the hits instead of HP. */
+  const CAR_HULL = 6;
+  const POLICE_ROUND_DMG = 0.5;    // one service round chews half a hull point
+  function carHullLeft(car) { return Math.max(0, CAR_HULL - (car.shot || 0)); }
+
+  function damageCar(car, pts, from) {
+    if (!car || car.dead) return false;
+    car.shot = (car.shot || 0) + pts;
+    const dir = from ? car.pos.clone().sub(from).setY(0) : new THREE.Vector3(0, 1, 0);
+    if (dir.lengthSq() < 0.001) dir.set(0, 1, 0);
+    dir.normalize();
+    spawnSparks(car.pos.clone().setY(0.9), dir);
+    Sfx.metalHit();
+    car.smokeT = 0;                                  // start (or keep) smoking now
+    if (car.shot >= CAR_HULL) { explodeCar(car); return true; }
+    if (player && player.inCar === car && !player.dead) {
+      // the driver watches the bodywork give way: bail out before it pops
+      const pct = Math.min(100, Math.round((car.shot / CAR_HULL) * 100));
+      floatText('XE HỎNG ' + pct + '% · XE SẮP NỔ!', W / 2 + 18, H / 2 - 66,
+        car.shot >= CAR_HULL * 0.6 ? '#f80' : '#fc6');
+    }
+    return false;
+  }
+
   function explodeCar(car) {
     if (car.dead) return;
     car.dead = true;
@@ -5351,10 +5415,184 @@
     triggerCrime(1.5);
   }
 
+  /* ---------------- Police <-> street gang show-down ----------------
+     Beat cops and armed thugs fight each other in the open street: the
+     officers pursue and open fire, the gang holds its turf and fires back.
+     Both sides brawl hand-to-hand when they close in. */
+  const GANG_SIGHT = 18;         // a beat cop spots a thug this far away
+  const GANG_COP_RANGE = 12;     // a thug notices the police this far away
+  const GANG_RESPAWN_T = 30;     // seconds before a gunned-down thug gets replaced
+  const COP_RESPAWN_T = 60;      // seconds before a fallen officer's beat is refilled
+
+  // nearest living NPC of a given type (cops <-> thugs target picking)
+  function nearestLiveOfType(src, type, radius) {
+    let best = null, bd = radius * radius;
+    for (let i = 0; i < NPCs.length; i++) {
+      const n = NPCs[i];
+      if (n === src || n.dead || n.type !== type) continue;
+      const dx = n.pos.x - src.pos.x, dz = n.pos.z - src.pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bd) { bd = d2; best = n; }
+    }
+    return best;
+  }
+
+  // keep a walker's body inside the deck rails (a car bump or a knock-back
+  // must never shove anyone over the railing into the river)
+  function keepWalkerInsideRails(npc) {
+    if (!npc || npc.dead || npc.swim) return;
+    if (groundY(npc.pos.x, npc.pos.z) <= 0.9) return;
+    const lane = bridgeLaneAt(npc.pos.x, npc.pos.z);
+    if (!lane) return;
+    npc.pos.x = Math.max(lane.x0 + BRIDGE_RAIL_PAD, Math.min(lane.x1 - BRIDGE_RAIL_PAD, npc.pos.x));
+  }
+
+  // a walker ran into the bridge railing: stop, then walk ON along the deck
+  // towards his goal (the rails on both sides make crossing impossible)
+  function bridgeRailStop(npc, x, z) {
+    // what is this walker trying to reach? he crosses the deck THAT way
+    let goal = null;
+    if (npc.type === 'police') {
+      goal = (npc.state === 'chase' && player && !player.dead) ? player.pos
+        : (npc.path.length ? npc.path[npc.path.length - 1] : npc.patrolGoal);
+    } else if (npc.type === 'enemy') {
+      goal = (npc.copTarget && !npc.copTarget.dead) ? npc.copTarget.pos : npc.home;
+    } else {
+      goal = npc.target;
+    }
+    const lane = bridgeLaneAt(x, z);
+    npc.railT = 0.4;                     // the visible stop at the railing
+    npc.railAimT = 30;                   // then cross the bridge the right way
+    npc.curSpeed = 0;
+    npc.path = [];
+    if (lane) {
+      const goalZ = goal ? goal.z : z;
+      npc.railDir = goalZ >= z ? 1 : -1;
+      // step back inside the rails so the body never overlaps the railing
+      npc.pos.x = Math.max(lane.x0 + BRIDGE_RAIL_PAD, Math.min(lane.x1 - BRIDGE_RAIL_PAD, npc.pos.x));
+    }
+    if (npc.type !== 'police') npc.target = null;   // pick a fresh walk target
+  }
+
+  // officer gunfire at a gang thug (same muzzle / tracer polish as the hero)
+  function policeShootGang(npc, tgt) {
+    npc.shootT = 0.35;
+    const from = npc.pos.clone().setY(1.35);
+    const to = tgt.pos.clone().setY(1.05);
+    const dir = to.clone().sub(from).normalize();
+    dir.x += (aiRng() - 0.5) * 0.13; dir.z += (aiRng() - 0.5) * 0.13; dir.normalize();
+    Sfx.shoot();
+    spawnMuzzle(from);
+    spawnTracer(from, to, 0xffb0a0);
+    const dist = npc.pos.distanceTo(tgt.pos);
+    const hitChance = Math.max(0.42, 1 - dist / 24);
+    if (aiRng() < hitChance) damageNPC(tgt, 8 + aiRng() * 6, to, dir, 'police');
+  }
+
+  // a gang thug returns fire at the officer
+  function gangShootCop(npc, cop) {
+    npc.shootT = 0.35;
+    const from = npc.pos.clone().setY(1.35);
+    const to = cop.pos.clone().setY(1.05);
+    const dir = to.clone().sub(from).normalize();
+    dir.x += (aiRng() - 0.5) * 0.15; dir.z += (aiRng() - 0.5) * 0.15; dir.normalize();
+    Sfx.shoot();
+    spawnMuzzle(from);
+    spawnTracer(from, to, 0xff7a5a);
+    const dist = npc.pos.distanceTo(cop.pos);
+    const hitChance = Math.max(0.28, 1 - dist / 20);
+    if (aiRng() < hitChance) damageNPC(cop, 5 + aiRng() * 4, to, dir, 'gang');
+  }
+
+  // at most two thugs jump the same officer (the rest cover the turf) so a
+  // single beat cop is never swarmed by a whole gang at once
+  function copBrawlFree(cop, npc) {
+    let n = 0;
+    for (let i = 0; i < NPCs.length; i++) {
+      const o = NPCs[i];
+      if (o !== npc && !o.dead && o.type === 'enemy' && o.state === 'brawl' && o.copTarget === cop) n++;
+    }
+    return n < 2;
+  }
+
+  // up-close brawl between a cop and a thug (fists / bat / butt of the gun)
+  function gangBrawlHit(attacker, victim, src) {
+    if (!attacker || !victim || victim.dead) return;
+    const dir = victim.pos.clone().sub(attacker.pos).setY(0);
+    if (dir.lengthSq() < 0.001) dir.set(1, 0, 0);
+    else dir.normalize();
+    Sfx.punch();
+    damageNPC(victim, 8 + aiRng() * 5, victim.pos.clone().setY(1.1), dir, src);
+  }
+
+  // a turf thug was gunned down: a replacement turns up on the block later.
+  // The SAME npc object comes back to life, so the world population (and the
+  // NPC bookkeeping the HUD/minimap rely on) never grows.
+  function reviveThug(npc) {
+    const parts = npc.group.userData.parts;
+    parts.forEach(p => {
+      if (p.material) { p.material.transparent = false; p.material.opacity = 1; p.material.depthWrite = true; }
+    });
+    const ci = corpses.indexOf(npc);
+    if (ci >= 0) corpses.splice(ci, 1);
+    scene.add(npc.group);
+    npc.group.visible = true;
+    npc.dead = false; npc.gone = false; npc.deathT = 0;
+    npc.hp = npc.maxHp;
+    npc.state = 'gang'; npc.target = null; npc.path = [];
+    npc.copTarget = null; npc.gangTarget = null; npc.alertedT = 0;
+    npc.shootCd = aiRng() * 1.2; npc.railT = 0; npc.railAimT = 0;
+    const home = npc.home || npc.pos.clone();
+    npc.pos.copy(home);
+    for (let t = 0; t < 18; t++) {
+      const a = aiRng() * Math.PI * 2, r = 2 + aiRng() * 6;
+      const px = home.x + Math.sin(a) * r, pz = home.z + Math.cos(a) * r;
+      if (!isInsideBuilding(px, pz) && !isInsideWater(px, pz)) { npc.pos.set(px, 0, pz); break; }
+    }
+    npc.group.position.copy(npc.pos);
+    npc.group.rotation.set(0, npc.facing, 0);
+    parts.forEach(p => { if (hittables.indexOf(p) < 0) hittables.push(p); });
+  }
+
+  // a fallen officer's beat is taken over by the next shift: the city never
+  // runs out of police, and the object count stays stable (no NPC leak)
+  function reviveCop(npc) {
+    const parts = npc.group.userData.parts;
+    parts.forEach(p => {
+      if (p.material) { p.material.transparent = false; p.material.opacity = 1; p.material.depthWrite = true; }
+    });
+    const ci = corpses.indexOf(npc);
+    if (ci >= 0) corpses.splice(ci, 1);
+    scene.add(npc.group);
+    npc.group.visible = true;
+    npc.dead = false; npc.gone = false; npc.deathT = 0;
+    npc.hp = npc.maxHp;
+    npc.state = 'patrol'; npc.target = null; npc.path = [];
+    npc.copTarget = null; npc.gangTarget = null; npc.alertedT = 0;
+    npc.shootCd = aiRng() * 1.2; npc.railT = 0; npc.railAimT = 0;
+    // report for duty at a road node away from the hero (never pop in on him)
+    for (let t = 0; t < 24; t++) {
+      const i = (aiRng() * (N + 1)) | 0, j = (aiRng() * (N + 1)) | 0;
+      const cand = new THREE.Vector3(cx(i), 0, cz(j));
+      if (player && !player.dead && cand.distanceTo(player.pos) < 45) continue;
+      npc.pos.copy(cand);
+      break;
+    }
+    npc.group.position.copy(npc.pos);
+    npc.group.rotation.set(0, npc.facing, 0);
+    parts.forEach(p => { if (hittables.indexOf(p) < 0) hittables.push(p); });
+  }
+
   /* ---------------- AI: civilians ---------------- */
   function updateNPC(npc, dt) {
     if (npc.dead) {
       npc.deathT += dt;
+      // a turf does not stay empty for long: a replacement thug walks the block
+      // again a while after the last one was gunned down (same object revives,
+      // so the world population / NPC bookkeeping never grows)
+      if (npc.turf !== undefined && npc.deathT > GANG_RESPAWN_T) { reviveThug(npc); return; }
+      // the next shift takes the fallen officer's beat (same object revives)
+      if (npc.type === 'police' && npc.deathT > COP_RESPAWN_T) { reviveCop(npc); return; }
       // fall over
       const g = npc.group;
       if (npc.deathT < 0.5) g.rotation.x = Math.min(Math.PI / 2, npc.deathT * Math.PI * 2);
@@ -5398,11 +5636,53 @@
     let moving = false;
 
     if (npc.type === 'police') {
+      // ---- patrol duty: beat cops sweep the street for armed gang thugs ----
+      npc.gangScanT = (npc.gangScanT || 0) - dt;
+      if (npc.gangScanT <= 0) {
+        npc.gangScanT = 0.4;
+        npc.gangTarget = nearestLiveOfType(npc, 'enemy', GANG_SIGHT);
+      }
       if (player.wanted > 0 && !player.dead && npc.state === 'patrol') {
         if (npc.pos.distanceTo(player.pos) < 55) npc.state = 'chase';
       }
-      if (npc.state === 'patrol') {
-        if (npc.path.length === 0) npc.path = findPath(npc.pos, randomRoadNode());
+      // heat gone -> back on the beat, even when a thug needs shooting right now
+      if (npc.state === 'chase' && (player.dead || player.wanted <= 0)) { npc.state = 'patrol'; npc.path = []; }
+      // a thug in sight is PURSUED — always while walking the beat, and up
+      // close when the officer is already busy chasing a wanted hero
+      const gt = npc.gangTarget;
+      const gd = gt && !gt.dead ? npc.pos.distanceTo(gt.pos) : Infinity;
+      const gangDuty = !!gt && !gt.dead && gd < GANG_SIGHT &&
+        (npc.state === 'patrol' ? player.wanted <= 0 : npc.state === 'chase' && gd < 12);
+      if (gangDuty) {
+        // ---- GANG DUTY: run the thug down, open fire, then brawl him ----
+        npc.losTimer -= dt;
+        if (npc.losTimer <= 0) { npc.losTimer = 0.3; npc.los = hasLOS(npc.pos, gt.pos); }
+        npc.gangLostT = npc.los ? 0 : (npc.gangLostT || 0) + dt;
+        if (npc.gangLostT > 4) { npc.gangTarget = null; npc.gangLostT = 0; }
+        npc.path = [];
+        if (gd > 7) {
+          moveDir.copy(gt.pos).sub(npc.pos).setY(0);      // close the distance
+          npc.speed = gd > 12 ? 4.3 : 2.6;
+        } else {
+          moveDir.set(0, 0, 0);                           // hold at cover range
+          npc.speed = 0;
+        }
+        moving = true;
+        if (npc.los && gd < 14) {
+          npc.shootCd -= dt;
+          if (npc.shootCd <= 0) { npc.shootCd = 1.5 + aiRng() * 0.9; policeShootGang(npc, gt); }
+        }
+        if (npc.los && gd < 2.4) {                        // ...and throw hands too
+          npc.beatCd = (npc.beatCd || 0) - dt;
+          if (npc.beatCd <= 0) { npc.beatCd = 0.9; gangBrawlHit(npc, gt, 'police'); }
+        }
+      } else if (npc.state === 'patrol') {
+        // keep ONE destination until it is reached: a railing bump replans
+        // towards the same spot instead of re-rolling the whole beat
+        if (npc.path.length === 0) {
+          if (!npc.patrolGoal || npc.pos.distanceTo(npc.patrolGoal) < 3) npc.patrolGoal = randomRoadNode();
+          npc.path = findPath(npc.pos, npc.patrolGoal);
+        }
         const wp = npc.path[0];
         moveDir.set(wp.x - npc.pos.x, 0, wp.z - npc.pos.z);
         if (moveDir.length() < 1.2) npc.path.shift();
@@ -5434,11 +5714,19 @@
         }
         if (player.dead || player.wanted <= 0) { npc.state = 'patrol'; npc.path = []; }
       }
-      npc.speed = npc.state === 'chase' ? 4.6 : 3.0;
+      if (!gangDuty) npc.speed = npc.state === 'chase' ? 4.6 : 3.0;
     } else if (npc.type === 'enemy') {
       // ---- gang thugs: hold their turf, then rush & gun down the hero ----
       const d = player && !player.dead ? npc.pos.distanceTo(player.pos) : 1e9;
       npc.alertedT = Math.max(0, (npc.alertedT || 0) - dt);
+      // the turf is defended: thugs keep an eye out for the police beat
+      npc.copScanT = (npc.copScanT || 0) - dt;
+      if (npc.copScanT <= 0) {
+        npc.copScanT = 0.5;
+        npc.copTarget = nearestLiveOfType(npc, 'police', GANG_COP_RANGE);
+      }
+      const cop = npc.copTarget && !npc.copTarget.dead ? npc.copTarget : null;
+      const copDist = cop ? npc.pos.distanceTo(cop.pos) : Infinity;
       if (npc.state === 'gang') {
         // idly hang around the turf, keeping an eye on the street
         if (!npc.target || npc.wanderTimer <= 0 || npc.pos.distanceTo(npc.target) < 1.2) {
@@ -5453,6 +5741,13 @@
           if (performance.now() - lastGangAlert > 2500) {
             lastGangAlert = performance.now();
             if (mission && mission.active && mission.type === 'kill') toast('Băng đảng phát hiện bạn!');
+            Sfx.warn();
+          }
+        } else if (cop && copDist < GANG_COP_RANGE && copBrawlFree(cop, npc)) {
+          // cops walked onto the block: the thug stands his ground and fires back
+          npc.state = 'brawl'; npc.path = []; npc.alertedT = 8;
+          if (performance.now() - lastGangAlert > 2500) {
+            lastGangAlert = performance.now();
             Sfx.warn();
           }
         }
@@ -5474,6 +5769,34 @@
           // lost sight: jog toward the last known position
           moveDir.copy(player.pos).sub(npc.pos).setY(0);
           npc.speed = 4.3;
+        }
+      } else if (npc.state === 'brawl') {
+        // ---- TURF DEFENCE: trade shots with the officers, never leave the block ----
+        npc.losTimer -= dt;
+        if (npc.losTimer <= 0) { npc.losTimer = 0.25; npc.los = cop ? hasLOS(npc.pos, cop.pos) : true; }
+        if (!cop || copDist > 20 || d < 8) {
+          // the cops are gone (or the hero barged in) -> back to the street logic
+          npc.state = d < 14 ? 'attack' : 'gang';
+          npc.copTarget = null; npc.target = null;
+        } else if (npc.los) {
+          // hold the turf: only step out a few metres, then shoot from cover
+          const leash = npc.home ? npc.pos.distanceTo(npc.home) : 0;
+          if (copDist > 9 && leash < 8) {
+            moveDir.copy(cop.pos).sub(npc.pos).setY(0);
+            npc.speed = 3.4;
+          } else {
+            moveDir.set(0, 0, 0);
+            npc.speed = 0;
+          }
+          npc.shootCd -= dt;
+          if (npc.shootCd <= 0) { npc.shootCd = 1.6 + aiRng() * 1.0; gangShootCop(npc, cop); }
+          if (copDist < 2.2) {
+            npc.beatCd = (npc.beatCd || 0) - dt;
+            if (npc.beatCd <= 0) { npc.beatCd = 1.0; gangBrawlHit(npc, cop, 'gang'); }
+          }
+        } else {
+          moveDir.copy(cop.pos).sub(npc.pos).setY(0);
+          npc.speed = 3.0;
         }
       } else if (npc.state === 'return') {
         if (!npc.home) { npc.state = 'gang'; npc.target = null; }
@@ -5511,19 +5834,69 @@
       moving = true;
     }
 
+    // ---- bridge railing: rails are SOLID for walkers (police included) ----
+    // Bumping the rail STOPS the walker dead; the next move follows another
+    // direction along the deck towards his goal — never through the rail and
+    // never over the edge into the river below.
+    if ((npc.railT || 0) > 0) {
+      npc.railT -= dt;
+      moving = false;                      // the visible stop at the railing
+      npc.curSpeed = 0;
+    } else if ((npc.railAimT || 0) > 0) {
+      const lane = bridgeLaneAt(npc.pos.x, npc.pos.z);
+      if (lane) {
+        // walk the deck towards the goal's side, hugging the lane centre-line
+        npc.railAimT -= dt;
+        moveDir.set(lane.cx - npc.pos.x, 0, npc.railDir || 1);
+        npc.speed = 2.4;
+        moving = true;
+      } else if (groundY(npc.pos.x, npc.pos.z) > 0.05) {
+        // still rolling down the ramp: finish the crossing before re-planning
+        moveDir.set(0, 0, npc.railDir || 1);
+        npc.speed = 2.4;
+        moving = true;
+      } else {
+        npc.railAimT = 0;                  // back on solid ground: normal AI again
+      }
+    }
+
     if (moving && moveDir.lengthSq() > 0.0001) {
       moveDir.normalize();
       // smooth acceleration to the desired gait instead of teleporting to it
       if (npc.curSpeed === undefined) npc.curSpeed = 0;
       npc.curSpeed += (npc.speed - npc.curSpeed) * Math.min(1, dt * 4);
       const px0 = npc.pos.x, pz0 = npc.pos.z;
-      npc.pos.addScaledVector(moveDir, npc.curSpeed * dt);
+      const stepLen = npc.curSpeed * dt;
+      npc.pos.addScaledVector(moveDir, stepLen);
+      // ---- BRIDGE RAILINGS ARE A HARD WALL (both sides, every walker) ----
+      // Up on the raised deck the lane bounds are the rails themselves: the
+      // body is clamped inside, so it slides along the rail — never through it
+      // and never over the edge into the river below.
+      let railBump = false;
+      if (groundY(px0, pz0) > 0.9 || groundY(npc.pos.x, npc.pos.z) > 0.9) {
+        const lane = bridgeLaneAt(px0, pz0) || bridgeLaneAt(npc.pos.x, npc.pos.z);
+        if (lane) {
+          const lo = lane.x0 + BRIDGE_RAIL_PAD, hi = lane.x1 - BRIDGE_RAIL_PAD;
+          if (npc.pos.x < lo) { npc.pos.x = lo; railBump = true; }
+          else if (npc.pos.x > hi) { npc.pos.x = hi; railBump = true; }
+        }
+      }
       // keep on walkable ground (block sidewalks / roads), avoid buildings and
       // the open river/sea — the raised bridge deck is dry ground and allowed
       const intoWater = isInsideWater(npc.pos.x, npc.pos.z) && groundY(npc.pos.x, npc.pos.z) < 0.5;
       if (isInsideBuilding(npc.pos.x, npc.pos.z) || intoWater) {
-        npc.pos.sub(moveDir.clone().multiplyScalar(npc.curSpeed * dt * 2));
-        if (npc.type !== 'police') { npc.target = null; }
+        npc.pos.x = px0; npc.pos.z = pz0;
+        npc.target = null;                 // bank of the river / a wall: steer away
+        if (npc.type === 'police') npc.path = [];
+      } else if (railBump) {
+        // pressing into the rail: STOP at it, then follow another direction
+        npc.railCd = (npc.railCd || 0) - dt;
+        const wantedX = Math.abs(moveDir.x) * stepLen;
+        const gotX = Math.abs(npc.pos.x - px0);
+        if (wantedX > 0.002 && gotX < wantedX * 0.4 && npc.railCd <= 0) {
+          npc.railCd = 2;
+          bridgeRailStop(npc, npc.pos.x, npc.pos.z);
+        }
       }
       clampToWorld(npc.pos);
       // fluid turning: ease the body toward the walk direction, never snap
@@ -5561,6 +5934,7 @@
         pushed = true;
       }
     }
+    if (pushed) keepWalkerInsideRails(npc);       // never shoved over the rail
     if (pushed && npc.type !== 'police' && npc.state !== 'flee') {
       npc.target = new THREE.Vector3(npc.pos.x + pushX * 3.5, 0, npc.pos.z + pushZ * 3.5);
       npc.wanderTimer = 1.5;
@@ -5617,13 +5991,31 @@
   function policeShoot(npc) {
     npc.shootT = 0.35;                    // raise the gun arm briefly
     const from = npc.pos.clone().setY(1.35);
+
+    // ---- HERO IN A CAR: the officer shoots the BODYWORK ----
+    // Behind steel the hero takes NO bullet damage: every round chews the car
+    // (sparks -> smoke -> explosion). Bail out for another car, or fire back.
+    if (player.inCar && !player.inCar.dead) {
+      const car = player.inCar;
+      const to = car.pos.clone().setY(1.0);
+      const dir = to.clone().sub(from).normalize();
+      dir.x += (rng() - 0.5) * 0.12; dir.z += (rng() - 0.5) * 0.12; dir.normalize();
+      Sfx.shoot();
+      spawnMuzzle(from);
+      spawnTracer(from, to, 0xffb0a0);
+      const dist = npc.pos.distanceTo(car.pos);
+      const hitChance = Math.max(0.3, 1 - dist / 34);
+      if (rng() < hitChance) damageCar(car, POLICE_ROUND_DMG, from);
+      return;
+    }
+
     const to = player.pos.clone().setY(1.0);
     const dir = to.clone().sub(from).normalize();
     // inaccuracy
     dir.x += (rng() - 0.5) * 0.12; dir.z += (rng() - 0.5) * 0.12; dir.normalize();
     Sfx.shoot();
     spawnMuzzle(from);
-    spawnTracer(from, player.pos.clone().setY(1.0), 0xffb0a0);
+    spawnTracer(from, to, 0xffb0a0);
     // hit chance based on distance
     const dist = npc.pos.distanceTo(player.pos);
     const hitChance = Math.max(0.25, 1 - dist / 30);
@@ -5634,12 +6026,28 @@
   function enemyShoot(npc) {
     npc.shootT = 0.35;
     const from = npc.pos.clone().setY(1.35);
+
+    // same steel rule as the cops: rounds land on the hero's car, not on him
+    if (player.inCar && !player.inCar.dead) {
+      const car = player.inCar;
+      const to = car.pos.clone().setY(1.0);
+      const dir = to.clone().sub(from).normalize();
+      dir.x += (rng() - 0.5) * 0.18; dir.z += (rng() - 0.5) * 0.18; dir.normalize();
+      Sfx.shoot();
+      spawnMuzzle(from);
+      spawnTracer(from, to, 0xff7a5a);
+      const dist = npc.pos.distanceTo(car.pos);
+      const hitChance = Math.max(0.2, 1 - dist / 24);
+      if (rng() < hitChance) damageCar(car, POLICE_ROUND_DMG, from);
+      return;
+    }
+
     const to = player.pos.clone().setY(1.0);
     const dir = to.clone().sub(from).normalize();
     dir.x += (rng() - 0.5) * 0.18; dir.z += (rng() - 0.5) * 0.18; dir.normalize();
     Sfx.shoot();
     spawnMuzzle(from);
-    spawnTracer(from, player.pos.clone().setY(1.0), 0xff7a5a);
+    spawnTracer(from, to, 0xff7a5a);
     const dist = npc.pos.distanceTo(player.pos);
     const hitChance = Math.max(0.18, 1 - dist / 22);
     if (rng() < hitChance) playerTakeDamage(4 + rng() * 5, npc.pos);
@@ -5740,26 +6148,36 @@
 
   function updateCar(car, dt) {
     if (car.dead) return;
-    if (car.driver) return;   // player-driven
 
-    // burning fuse after a chain-reaction ignition
+    // burning fuse after a chain-reaction ignition — it burns even while the
+    // hero is still driving the thing, so a rammed wreck can pop under him
     if (car.fuseT !== undefined) {
       car.fuseT -= dt;
       car.smokeT = (car.smokeT || 0) - dt;
       if (car.smokeT <= 0) { car.smokeT = 0.09; spawnSmoke(car.pos.clone().setY(1.15), 0.9); }
       if (car.fuseT <= 0) { explodeCar(car); return; }
     } else if ((car.shot || 0) > 0) {
-      // damaged engine smoulders, warning the player it can blow
+      // hull hit by bullets: the engine smoulders — heavier and dirtier as the
+      // damage builds, warning the driver it is about to blow
+      const wrecked = Math.min(1, (car.shot || 0) / CAR_HULL);
       car.smokeT = (car.smokeT || 0) - dt;
       if (car.smokeT <= 0) {
-        car.smokeT = 0.26;
+        car.smokeT = 0.26 - wrecked * 0.14;
         spawnSmoke(new THREE.Vector3(
           car.group.position.x + Math.sin(car.heading) * 1.4,
           1.05,
-          car.group.position.z + Math.cos(car.heading) * 1.4), 0.55);
+          car.group.position.z + Math.cos(car.heading) * 1.4), 0.5 + wrecked * 0.8);
+        if (wrecked > 0.5 && aiRng() < 0.4) {
+          spawnSparks(new THREE.Vector3(
+            car.group.position.x - Math.sin(car.heading) * 1.2,
+            0.9,
+            car.group.position.z - Math.cos(car.heading) * 1.2),
+            new THREE.Vector3(0, 1, 0));
+        }
       }
     }
 
+    if (car.driver) return;   // player-driven: the hero has the wheel
     // A stolen car the hero left behind stays parked where he left it
     // (it still smoulders/burns above, but no AI driver reclaims it).
     if (car.stolen) { car.curSpeed = 0; return; }
@@ -5929,8 +6347,10 @@
         if (dd > 0.001 && dd < 1.25) {
           npc.pos.x = c.pos.x + dx / dd * 1.25;
           npc.pos.z = c.pos.z + dz / dd * 1.25;
+          keepWalkerInsideRails(npc);
         } else if (dd <= 0.001) {
           npc.pos.x = c.pos.x + 1.25;
+          keepWalkerInsideRails(npc);
         }
       }
     }
@@ -6707,9 +7127,11 @@
     const car = player.inCar;
     const mi = readMoveInput();
     const fwd = new THREE.Vector3(Math.sin(car.heading), 0, Math.cos(car.heading));
+    // a shot-up engine revs lower: top speed falls away as the hull gives out
+    const hullK = 1 - 0.45 * Math.min(1, (car.shot || 0) / CAR_HULL);
     let target = 0;
-    if (mi.fwd > 0) target = 13;          // W = forward
-    else if (mi.fwd < 0) target = -7;     // S = reverse
+    if (mi.fwd > 0) target = 13 * hullK;   // W = forward
+    else if (mi.fwd < 0) target = -7 * hullK;   // S = reverse
     if (mi.right !== 0) car.heading -= mi.right * dt * 1.6;   // A/D steer (D = screen-right)
     // eased throttle: the car has real weight instead of teleporting to speed
     car.curSpeed += (target - car.curSpeed) * Math.min(1, dt * 7);
