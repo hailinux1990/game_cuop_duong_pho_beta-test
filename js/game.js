@@ -175,52 +175,6 @@
   function isInsideWater(x, z) { return Math.abs(z - RIVER_Z) < RIVER_HALF; }
   const SPAWN = new THREE.Vector3(cx(4), 0, cz(4));   // safe road intersection
 
-  /* ---- Car background music (procedural) ----
-     Original 3/4 film-score waltz in D minor, composed for this game in the
-     romantic style of Italian cinema love themes (soft strings lead, oom-pah
-     accompaniment). 16 bars @ 72 BPM = 40 s, loops while the hero drives. */
-  const CAR_MUSIC_LEN = 40;
-  const CAR_SPB = 60 / 72;                      // seconds per beat
-  const CAR_BAR = CAR_SPB * 3;                  // seconds per bar (3/4)
-  // 16 bars: [bass midi, soft pad triad, waltz pluck pair]
-  const CAR_CHORDS = [
-    [38, [62, 65, 69], [65, 69]],   // Dm
-    [46, [58, 62, 65], [62, 65]],   // Bb
-    [43, [55, 58, 62], [58, 62]],   // Gm
-    [33, [57, 61, 64], [61, 64]],   // A7
-    [38, [62, 65, 69], [65, 69]],   // Dm
-    [46, [58, 62, 65], [62, 65]],   // Bb
-    [43, [55, 58, 62], [58, 62]],   // Gm
-    [33, [57, 61, 64], [61, 64]],   // A7
-    [41, [53, 57, 60], [57, 60]],   // F
-    [48, [52, 55, 60], [55, 60]],   // C
-    [46, [58, 62, 65], [62, 65]],   // Bb
-    [41, [53, 57, 60], [57, 60]],   // F
-    [46, [58, 62, 65], [62, 65]],   // Bb
-    [43, [55, 58, 62], [58, 62]],   // Gm
-    [33, [57, 61, 64], [61, 64]],   // A7
-    [38, [62, 65, 69], [65, 69]]    // Dm
-  ];
-  // Lead melody: [midi, beat 0..47, duration in beats]
-  const CAR_MELODY = [
-    [65, 0, 0.5], [69, 0.5, 1.5], [72, 2, 1],
-    [74, 3, 1.5], [70, 4.5, 1.5],
-    [69, 6, 1], [70, 7, 1], [72, 8, 1],
-    [76, 9, 1.5], [73, 10.5, 1.5],
-    [74, 12, 2], [77, 14, 1],
-    [74, 15, 1], [72, 16, 1], [70, 17, 1],
-    [69, 18, 1], [70, 19, 1], [72, 20, 1],
-    [73, 21, 3],
-    [77, 24, 1], [76, 25, 1], [74, 26, 1],
-    [72, 27, 1.5], [76, 28.5, 1.5],
-    [74, 30, 1.5], [70, 31.5, 1.5],
-    [69, 33, 1], [72, 34, 1], [77, 35, 1],
-    [74, 36, 2], [72, 38, 1],
-    [70, 39, 1], [69, 40, 1], [67, 41, 1],
-    [69, 42, 1], [73, 43, 1], [76, 44, 1],
-    [74, 45, 3]
-  ];
-
   /* ---------------- Audio (procedural) ---------------- */
   const Sfx = {
     ctx: null, master: null, enabled: true,
@@ -422,92 +376,69 @@
       o.start(t); o.stop(t + 7.2);
     },
 
-    /* ---- car radio: romantic film-score waltz while driving ---- */
-    carMusic: null,
-    carMusicOn() {
-      if (!this.ctx || this.carMusic) return;
-      const m = { on: true, bus: null, timer: 0, nodes: [] };
-      this.carMusic = m;
-      const ctx = this.ctx, t = ctx.currentTime;
-      m.bus = ctx.createGain();
-      m.bus.gain.setValueAtTime(0.0001, t);
-      m.bus.gain.linearRampToValueAtTime(0.8, t + 1.4);   // fade in like a car radio
-      m.bus.connect(this.master);
-      const pass = () => {
-        if (!this.carMusic || this.carMusic !== m) return;
-        this.carMusicPass(m);
-        m.timer = setTimeout(pass, CAR_MUSIC_LEN * 1000);
-      };
-      pass();
-    },
-    carMusicPass(m) {
-      if (!this.ctx) return;
-      const now = this.ctx.currentTime;
-      m.nodes = m.nodes.filter(e => e.end > now);         // free finished voices
-      for (let b = 0; b < CAR_CHORDS.length; b++) {
-        const ch = CAR_CHORDS[b], t0 = b * CAR_BAR;
-        this.carMusicNote(m, ch[0], t0, 2.3, 'sine', 0.1, 0.03);              // bass on beat 1
-        ch[1].forEach(n => this.carMusicNote(m, n, t0, 2.4, 'sine', 0.04, 0.5));  // soft string pad
-        this.carMusicNote(m, ch[2][0], t0 + CAR_SPB, 0.55, 'triangle', 0.035, 0.006);  // oom-pah-pah
-        this.carMusicNote(m, ch[2][1], t0 + CAR_SPB * 2, 0.55, 'triangle', 0.035, 0.006);
-      }
-      CAR_MELODY.forEach(n => {
-        const at = n[1] * CAR_SPB, du = n[2] * CAR_SPB + 0.12;
-        this.carMusicNote(m, n[0], at, du, 'sine', 0.15, 0.16, true);         // lead "strings" + vibrato
-        this.carMusicNote(m, n[0] - 12, at, du, 'triangle', 0.05, 0.16);      // warm octave below the lead
-      });
-    },
-    carMusicNote(m, midi, when, dur, type, vol, atk, vibrato) {
-      if (!this.ctx) return;
-      const ctx = this.ctx;
-      const f = 440 * Math.pow(2, (midi - 69) / 12);
-      const t = ctx.currentTime + when;
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = type || 'sine';
-      o.frequency.value = f;
-      if (vibrato) {
-        const lfo = ctx.createOscillator(), lg = ctx.createGain();
-        lfo.frequency.value = 5.4; lg.gain.value = f * 0.004;
-        lfo.connect(lg); lg.connect(o.frequency);
-        lfo.start(t); lfo.stop(t + dur + 0.1);
-      }
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(vol, t + atk);
-      g.gain.setValueAtTime(vol, t + Math.max(atk, dur - 0.3));
-      g.gain.linearRampToValueAtTime(0.0001, t + dur);
-      o.connect(g); g.connect(m.bus);
-      o.start(t); o.stop(t + dur + 0.1);
-      m.nodes.push({ src: o, end: t + dur + 0.15 });
-    },
-    carMusicOff() {
-      const m = this.carMusic;
-      if (!m) return;
-      this.carMusic = null;
-      clearTimeout(m.timer);
-      if (this.ctx && m.bus) {
-        const bus = m.bus, t = this.ctx.currentTime;
-        try {
-          bus.gain.cancelScheduledValues(t);
-          bus.gain.setValueAtTime(bus.gain.value, t);
-          bus.gain.linearRampToValueAtTime(0.0001, t + 0.6);
-        } catch (e) {}
-        setTimeout(() => {
-          m.nodes.forEach(e => { try { e.src.stop(); } catch (err) {} });
-          m.nodes.length = 0;
-          try { bus.disconnect(); } catch (err) {}
-        }, 700);
-      }
-    },
-    carMusicDuck(on) {                                    // silence during pause menus
-      const m = this.carMusic;
-      if (!m || !m.bus || !this.ctx) return;
-      const t = this.ctx.currentTime;
-      try {
-        m.bus.gain.cancelScheduledValues(t);
-        m.bus.gain.setValueAtTime(m.bus.gain.value, t);
-        m.bus.gain.linearRampToValueAtTime(on ? 0.0001 : 0.8, t + 0.4);
-      } catch (e) {}
-    }
+/* ---- car radio: local audio file while driving ---- */
+carMusic: null,
+carMusicOn() {
+  if (!this.ctx || this.carMusic) return;
+
+  // Place the audio file at assets/audio/car-radio.mp3
+  const audio = new Audio('assets/audio/car-radio.mp3');
+  audio.preload = 'auto';
+  audio.loop = true;
+  audio.volume = 1;
+
+  const bus = this.ctx.createGain();
+  const t = this.ctx.currentTime;
+  bus.gain.setValueAtTime(0.0001, t);
+  bus.gain.linearRampToValueAtTime(0.8, t + 1.2);
+  bus.connect(this.master);
+
+  // Use a fresh audio element each time; MediaElementSource is one-use.
+  const source = this.ctx.createMediaElementSource(audio);
+  source.connect(bus);
+
+  const m = { audio, source, bus, timer: 0 };
+  this.carMusic = m;
+
+  const playback = audio.play();
+  if (playback && typeof playback.catch === 'function') {
+    playback.catch(err => {
+      console.warn('[car radio] Could not play assets/audio/car-radio.mp3:', err);
+      if (this.carMusic === m) this.carMusicOff();
+    });
+  }
+},
+carMusicOff() {
+  const m = this.carMusic;
+  if (!m) return;
+  this.carMusic = null;
+
+  if (this.ctx && m.bus) {
+    const bus = m.bus, t = this.ctx.currentTime;
+    try {
+      bus.gain.cancelScheduledValues(t);
+      bus.gain.setValueAtTime(bus.gain.value, t);
+      bus.gain.linearRampToValueAtTime(0.0001, t + 0.6);
+    } catch (e) {}
+  }
+
+  setTimeout(() => {
+    try { m.audio.pause(); m.audio.currentTime = 0; } catch (e) {}
+    try { m.source.disconnect(); } catch (e) {}
+    try { m.bus.disconnect(); } catch (e) {}
+  }, 700);
+},
+carMusicDuck(on) {
+  const m = this.carMusic;
+  if (!m || !m.bus || !this.ctx) return;
+  const t = this.ctx.currentTime;
+  try {
+    m.bus.gain.cancelScheduledValues(t);
+    m.bus.gain.setValueAtTime(m.bus.gain.value, t);
+    m.bus.gain.linearRampToValueAtTime(on ? 0.0001 : 0.8, t + 0.4);
+  } catch (e) {}
+},
+
   };
 
   /* ---------------- Renderer / Scene ---------------- */
