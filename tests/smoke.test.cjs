@@ -1736,7 +1736,7 @@ check('E cycles to the next weapon (knife)', player.weapon === 1);
 key('KeyQ');
 check('Q cycles back to fists', player.weapon === 0);
 key('KeyQ');
-check('Q wraps around to the bomb', player.weapon === 4);
+check('Q wraps around to the sniper rifle', player.weapon === 5);
 key('KeyE');
 check('E wraps around to fists', player.weapon === 0);
 
@@ -1954,6 +1954,58 @@ check('the blast threw the hero out of the wreck so he can grab another car',
 check('a stolen wreck cannot be re-entered as a getaway car', shootCar.dead === true);
 
 G.respawn(); player.armor = 0; player.wanted = 0;
+
+/* ============ TEST 34: GTA III BIG UPDATE (Liberty Street III) ============ */
+// 1. Hero Claude outfit & 3D Sniper Rifle mesh
+check('GTA III hero carries 3D Sniper Rifle mesh', !!player.group.userData.sniper);
+check('GTA III Sniper Rifle carries at least 20 rounds', player.ammoStore[5] >= 20);
+key('Digit6');
+check('key 6 selects Sniper Rifle (weapon slot 5)', player.weapon === 5);
+check('Sniper Scope activates when aiming with Sniper Rifle', (() => {
+  G.setSniperAim(true);
+  step(5);
+  const ok = G.isSniperScoped() && player.group.visible === false;
+  G.setSniperAim(false);
+  step(5);
+  return ok && !G.isSniperScoped() && player.group.visible === true;
+})());
+
+// 2. GTA III Iconic Landmarks: Eddie's Garage (Pay 'n' Spray), Construction Site, Elevated L-Train
+check("Eddie's Garage Pay 'n' Spray landmark exists", !!G.eddieGarage && typeof G.eddieGarage.x === 'number');
+check('Construction Site 4-story concrete landmark exists', !!G.constructionSite && G.constructionSite.patrolPoints.length >= 4);
+check('Elevated L-Train viaduct and 3-car moving train exist', !!G.elTrain && G.elTrain.group && G.elTrain.group.children.length >= 3);
+const trainZ0 = G.elTrain.z;
+step(20);
+check('Elevated L-Train glides along the viaduct', Math.abs(G.elTrain.z - trainZ0) > 1.0);
+
+// Pay 'n' Spray repairs vehicle & clears wanted level
+const sprayCar = G.cars.find(c => !c.dead && c.kind === 'flame') || G.spawnFlameCarNearPlayer();
+check('GTA III Diablo Flame Car exists in world', !!sprayCar && sprayCar.kind === 'flame');
+check('GTA III Panel Van and Box Truck exist in fleet',
+  G.cars.some(c => c.kind === 'van') && G.cars.some(c => c.kind === 'truck'));
+sprayCar.dead = false; sprayCar.shot = 4; sprayCar.stolen = true; sprayCar.curSpeed = 0;
+sprayCar.pos.set(G.eddieGarage.x, 0, G.eddieGarage.z);
+sprayCar.prevPos.copy(sprayCar.pos); sprayCar.group.position.copy(sprayCar.pos);
+player.inCar = sprayCar; sprayCar.driver = player; player.wanted = 3;
+G.eddieGarage.cd = 0;
+step(5);
+check("Pay 'n' Spray clears wanted stars and repairs vehicle", player.wanted === 0 && sprayCar.shot === 0);
+player.inCar = null; sprayCar.driver = null;
+
+// 3. Enemy overhead blue target triangle & Cash ($) system
+const gangThug = G.NPCs.find(n => n.type === 'enemy');
+check('GTA III gang enemies display overhead blue target triangle', !!gangThug && !!gangThug.targetTri);
+const cashBefore = player.cash || 0;
+G.addCash(250, false);
+check('Cash ($) HUD counter updates on earnings', player.cash === cashBefore + 250);
+
+// 4. GTA III new cheats (sniper, cash, clearwanted)
+player.wanted = 4;
+typeString('clearwanted');
+check('cheat clearwanted wipes all wanted stars', player.wanted === 0);
+const cashPreCheat = player.cash;
+typeString('cash');
+check('cheat cash awards +$5,000', player.cash === cashPreCheat + 5000);
 
 console.log(failures === 0 ? '\nALL SMOKE TESTS PASSED' : '\n' + failures + ' TEST(S) FAILED');
 process.exit(failures === 0 ? 0 : 1);

@@ -1,7 +1,31 @@
 # game_cuop_duong_pho_beta-test
-**PIXEL VICE CITY — UNITY CITY** — game thế giới mở **3D góc nhìn NGƯỜI THỨ BA** kiểu **GTA**, được đại tu toàn bộ hình ảnh theo chất lượng đồ họa **kiểu Unity 3D** chạy ngay trên nền web (WebGL).
+**LIBERTY STREET III (GTA III Big Update)** — game thế giới mở **3D góc nhìn NGƯỜI THỨ BA** kiểu **Grand Theft Auto III (Liberty City)** chạy trực tiếp trên nền web (WebGL, thuần Three.js r128, không cần cài đặt hay bundler).
 
 ▶ Chơi ngay: mở `index.html` trực tiếp, hoặc `python3 -m http.server 8123` rồi truy cập http://127.0.0.1:8123/ (bật WebGL + tăng tốc phần cứng).
+
+## 🔥 BIG UPDATE — LIBERTY STREET III (Phong cách GTA III toàn diện)
+Toàn bộ nhân vật, thành phố, phương tiện, vũ khí, HUD và gameplay 3D đã được nâng cấp sâu theo phong cách **GTA III (Liberty City)**:
+
+### 🧥 Nhân vật chính & NPC phong cách GTA III
+- **Nhân vật chính lấy cảm hứng Claude**: áo khoác da đen cổ bẻ kèm khóa kéo, áo thun tối màu bên trong, **quần túi hộp rằn ri xanh rêu (camo cargo pants)**, giày sneaker chuẩn dáng (đã sửa hoàn toàn lỗi đế giày nổi bên hông và tối ưu tỷ lệ vai/tay/chân đầy đặn).
+- **Đầy đủ 6 vũ khí 3D cầm tay**: Nắm đấm (`1`), Dao (`2`), Súng lục (`3`), AK-47 (`4`), Bom (`5`) và **Súng ngắm Sniper Rifle (`6`)** hoàn toàn mới với nòng dài + ống ngắm quang học 3D.
+- **Kẻ địch băng đảng & cảnh sát LCPD**: mặc đồ đường phố Liberty City, trên đầu kẻ địch có **tam giác mục tiêu màu xanh dương lộn ngược xoay tròn** (`targetTri`) cực kỳ dễ nhận diện khi giao tranh giống GTA III.
+
+### 🏙️ Cảnh quan Liberty City & 3 công trình biểu tượng GTA III
+- **Bảng màu Liberty City (Chiều u ám 15:10)**: bầu trời xám nhiều mây, không khí công nghiệp cổ điển, nhà gạch đỏ có **thang thoát hiểm sắt (fire escapes)**, mặt đường nhựa tối có **vạch vàng đôi giữa đường** và **vạch sang đường trắng zebra** rõ nét tại mọi ngã tư (đã sửa triệt để lỗi backface culling khiến vạch đường cũ bị ẩn và lỗi pháp tuyến bó vỉa hè/cột đèn bị đen).
+- **Gara `EDDIE'S USED BOILER SUPPLY CO. INC. · PAY 'N' SPRAY`**: nằm ngay cạnh điểm xuất phát với cửa cuốn công nghiệp, biển hiệu đọc rõ và **vòng tròn sáng xanh dương xoay tròn** trước cửa — lái xe vào vòng xanh để **sửa sạch xe, đổi màu sơn mới và xóa toàn bộ sao truy nã** kèm hiệu ứng phun sơn!
+- **Công trường bê tông xây dở 4 tầng**: khung cột bê tông trần, các tầng sàn lộ khung, cọc tiêu an toàn cam và là địa bàn tuần tra của băng đảng.
+- **Đường tàu điện trên cao (Elevated L-Train)**: hệ thống cầu cạn thép chạy dọc đại lộ lớn với **đoàn tàu điện 3 toa di chuyển liên tục** ngang thành phố.
+
+### 🚗 Phương tiện & vật lý lái xe GTA III
+- **Diablo Flame Muscle Car**: xe cơ bắp đen bóng sơn **họa tiết lửa đỏ-vàng dọc sườn**, cụm **động cơ V8 crôm lồi trên nắp capo**, ống xả đôi — đỗ sẵn ngay cạnh Gara Eddie để cướp xe (`F`) hoặc triệu hồi bằng cheat `flamecar`.
+- **Panel Van tím đen** & **Box Truck thùng kín**: bổ sung vào đội xe 34 chiếc lưu thông khắp đại lộ Liberty City.
+- **Phanh tay Drift (`SPACE` khi lái xe)**: lết đuôi drift tốc độ cao kèm **khói lốp sau trắng** dày đặc, tiếng rít lốp và **thân xe nghiêng/nhún chân thực** (`roll`/`pitch`) khi cua gấp, tăng tốc hoặc phanh.
+
+### 🎯 Vũ khí Sniper Scope góc nhìn thứ nhất & HUD GTA III
+- **Súng ngắm Sniper Rifle (phím `6`, 20 viên đạn)**: giữ **Chuột phải** để chuyển thẳng vào **ống ngắm góc nhìn thứ nhất toàn màn hình** phong cách GTA III (tâm ngắm xanh lá, vạch đo khoảng cách, chấm đỏ chính giữa), **lăn chuột để zoom 2.2× – 7.8×**, bắn cực chính xác theo tâm kính ngắm.
+- **Chớp nòng sao vàng rực** khi bắn súng lục / AK-47 và hệ thống **tiền mặt `$`** (`+$150` mỗi tên băng đảng bị hạ, `+$1,500` mỗi nhiệm vụ hoàn thành).
+- **HUD Liberty Street III** chuẩn màu vàng hổ phách + tiền xanh lá, hỗ trợ **phím `H` ẩn/hiện HUD** gọn gàng và **mã cheat mở rộng** (gõ trực tiếp hoặc nhấn `~`): `health`, `armor`, `reload`, `sniper`, `flamecar`, `clearwanted`, `cash`.
 
 ## 🎨 Bản đại tu đồ họa kiểu UNITY 3D (thay đổi TOÀN BỘ cảnh game)
 Toàn bộ môi trường, nhân vật và phương tiện đã được xây lại từ đầu với pipeline đồ họa hiện đại. Đợt nâng cấp 2 đẩy độ chân thực lên cao: **người thật, xe thật, cá mập thật, thành phố vật liệu thật**; đợt **OPEN WORLD GTA STYLE** bổ sung cảnh đêm, băng đảng có súng, nhảy/lăn né/ngồi/bò và hệ thống nhiệm vụ.
@@ -71,17 +95,17 @@ Chuyển phong cách bất cứ lúc nào — cả thế giới dựng lại, **
 - **index.html** — giao diện: MENU chính (BẮT ĐẦU · CÀI ĐẶT · GIỚI THIỆU), menu tạm dừng, **bảng NHIỆM VỤ (M)**; HUD máu/giáp, sao truy nã, vũ khí 5 slot, đạn, **mục tiêu nhiệm vụ**, minimap, đồng hồ GMT+7 + nhãn SÁNG/CHIỀU/TỐI + thời tiết, đồng hồ tốc độ khi lái xe, WASTED, bảng lệnh cheat (phím ~)
 - **js/game.js** — toàn bộ logic + đồ họa (thuần Three.js r128, ~7.000 dòng, không tài nguyên ngoài)
 - **lib/three.min.js** — engine Three.js r128 (bản local)
-- **tests/smoke.test.cjs** — 375 test headless (Node, không cần GPU): `node tests/smoke.test.cjs`
+- **tests/smoke.test.cjs** — **390 test headless** (Node, không cần GPU): `node tests/smoke.test.cjs`
 - **tests/browser-smoke.html** — harness kiểm tra game trong trình duyệt thật (stub WebGL)
 - **tests/mesh_count.cjs** — đếm mesh/vertex/material để kiểm soát hiệu năng
 
 ## Kiểm chứng
 - `node --check js/game.js` — cú pháp hợp lệ
-- `node tests/smoke.test.cjs` — **375/375 PASS**, gồm toàn bộ gameplay cũ (map 11×11, 159 NPC, 34 xe, súng/bom/cheat/truy nã/cầu/thuyền/cá mập/thời tiết/giờ/menu…) **và đồ họa mới**: sky dome + sun sprite + fog ban ngày `0xbfd0de`, ocean ≥2000 m với **sóng vertex**, 128px facade + emissiveMap về đêm + **gạch/bê tông**, tháp kính, **xe thân bo tròn ExtrudeGeometry + mâm 5 căm + lốp vân**, **cá mập trắng lớn đủ vây/mang/bụng trắng**, rig người ≥20 mảnh (mắt có tròng màu, da texture, kính râm, mũ, tóc dài), đổi phong cách **modern ↔ neon ↔ night** giữ nguyên 159 NPC + 34 xe, neon có ≥50 biển hiệu + ≥20 thân cọ, fog hoàng hôn `0xff9a80` ở neon, fog đêm `0x070b18`, bóng đổ bám theo người chơi; **NPC biểu cảm**: mood đa dạng, nước mắt người khóc, miệng cử động khi nói, bong bóng 😂, vest cà vạt, đèn quảng cáo đêm; **Open World GTA Style**: 12 tên côn đồ có súng (địa bàn + rượt bắn), nhảy/lăn né/ngồi/bò, Q/E đổi vũ khí, F trộm xe, nhiệm vụ dọn băng đảng/lấy xe hàng/điểm hẹn + bảng nhiệm vụ M + beacon bám theo côn đồ sống + mũi tên dẫn đường trên minimap + tiếp viện băng đảng + phần thưởng; **bơi xuyên gầm cầu**: hero bơi tới cầu **vẫn ở trạng thái bơi** lướt dưới mặt cầu (không bị hất lên cầu đi bộ, mặt cầu tự trong-suốt để camera không che hero), **mỗi cây cầu có cá mập canh gác** dưới nước tấn công người bơi, **tàu thủy gặp hero dưới nước thì phanh dừng rồi quay đầu rẽ sang bờ bên kia**, **mũi tên hero trên minimap xoay đúng hướng khi di chuyển (kể cả khi lái xe)**; **quán bar bãi biển**: quán bar sàn gỗ mở mặt trước trên bãi cát phía bắc — sàn nhảy kẻ ô phát sáng, quầy rượu + kệ chai, **đèn disco 3 màu xoay vòng + quả cầu gương quay**, biển neon **BAR**, tiếng nhạc đập 120 BPM khi hero tới gần; bên trong **12 người nhảy liên tục** (5 **gái đẹp bikini** + dân chơi áo hoa), hero bước vào quầy được (tường/mái tự trong suốt cho camera), có sao truy nã là cả sàn nhảy chạy tán loạn; **5 gái bikini đi dạo dọc bờ biển** quanh đảo, không bao giờ bước xuống nước hay vào thành phố; **3 quán bar trong nhà** (DISCO · CLUB · BAR): phòng có cửa đi vào được, hero đi thẳng qua cửa ra vào được, tường chặn di chuyển, sàn nhảy + quầy rượu + đèn disco; mỗi bar 6 khách (4 gái bikini + 2 dân chơi) nhảy bên trong; **giết sạch khách → sau ~10 s lớp khách mới xuất hiện** (hồi sinh tại chỗ, dân số không đổi); **minimap rộng 300×300** kiểu map GTA IV: tên 4 khu phố + màu khu + công viên + la bàn + 2 loại quán bar trên bản đồ; **lan can cầu chặn mọi NPC** (dừng lại rồi đi men mặt cầu, không rơi xuống sông), **cảnh sát ↔ băng đảng bắn nhau/đánh nhau** (cảnh sát rượt bắt, băng đảng bắn trả, hai bên có máu có chết, ca cảnh sát vào thay + địa bàn tuyển tên mới), **bị cảnh sát bắn khi ngồi trong ô tô thì không mất máu — thân xe ăn đạn: khói → hỏng dần → NỔ**, hero bị hất ra ngoài phải cướp xe khác hoặc bắn trả
-- Container không có GPU/WebGL nên không chụp ảnh render thật — mở link để xem trực tiếp.
+- `node tests/smoke.test.cjs` — **390/390 PASS**, gồm toàn bộ 375 test gốc và 15 test mới cho bản Big Update GTA III (Sniper Rifle & Scope góc nhìn thứ nhất, Gara Eddie Pay 'n' Spray sửa xe & xóa truy nã, Công trường 4 tầng, Tàu điện L-Train chạy dọc cầu cạn, Diablo Flame Car / Panel Van / Box Truck, tam giác mục tiêu xanh trên đầu băng đảng, hệ thống tiền `$`, cheat mới `sniper`/`flamecar`/`clearwanted`/`cash`).
+- Đã kiểm chứng render WebGL 3D thực tế bằng Chromium SwiftShader ở độ phân giải 1280×720 với **0 lỗi console / 0 pageerror**.
 
 ## Điều khiển (Open World GTA Style)
-**WASD / mũi tên** di chuyển theo hướng camera · **SHIFT** chạy · **SPACE** nhảy · **CTRL** lăn né đòn · **C** ngồi · **Z** bò · **CHUỘT** xoay camera (click để khoá) · **CLICK TRÁI** bắn/đánh · **GIỮ CHUỘT PHẢI** ngắm cận vai · **LĂN CHUỘT** zoom · **Q / E** đổi vũ khí · **1·2·3·4·5** chọn vũ khí (tay/dao/súng lục/AK-47/BOM) · **R** nạp đạn · **V** camera sau lưng · **F** lên/xuống/trộm xe · **M** xem nhiệm vụ · **ESC** menu tạm dừng · **~** bảng cheat (health/armor/reload) · **T** đổi thời tiết · **G** đổi giờ ngẫu nhiên · cảm ứng: joystick trái + kéo phải xoay camera, chạm nhanh để bắn
+**WASD / mũi tên** di chuyển theo hướng camera · **SHIFT** chạy · **SPACE** nhảy (hoặc **phanh tay Drift** khi lái xe) · **CTRL** lăn né đòn · **C** ngồi · **Z** bò · **CHUỘT** xoay camera (click để khoá) · **CLICK TRÁI** bắn/đánh · **GIỮ CHUỘT PHẢI** ngắm cận vai (hoặc mở **Sniper Scope góc nhìn thứ nhất** khi cầm Sniper) · **LĂN CHUỘT** zoom camera / zoom ống ngắm Sniper · **Q / E** đổi vũ khí · **1·2·3·4·5·6** chọn vũ khí (tay/dao/súng lục/AK-47/BOM/SNIPER) · **R** nạp đạn · **V** camera sau lưng · **F** lên/xuống/trộm xe · **M** xem nhiệm vụ · **H** ẩn/hiện HUD · **ESC** menu tạm dừng · **~** bảng cheat (`health` / `armor` / `reload` / `sniper` / `flamecar` / `clearwanted` / `cash`) · **T** đổi thời tiết · **G** đổi giờ ngẫu nhiên · cảm ứng: joystick trái + kéo phải xoay camera, chạm nhanh để bắn
 - **Nhìn mặt nhân vật**: đứng yên, nhân vật chính tự xoay người đối diện camera — xoay camera xung quanh để ngắm mặt/mắt/body từ mọi góc; người đi đường liếc nhìn bạn khi tới gần
 - **Đâm xe**: lái xe tốc độ cao đâm vào xe khác → **kính vỡ văng mảnh**, xe bị đâm **dừng lại**, **bốc khói vài giây rồi NỔ** (nổ dây chuyền lan sang xe gần)
 - **Giao thông thật**: mọi xe là **khối đặc** — không xe nào chui xuyên xe khác; xe AI **phanh xếp hàng sau xe phía trước** và **vòng tránh** xe chắn đường; **người đi bộ không đi xuyên được ô tô** (đi vòng); tất cả xe chạy đúng **làn phải**

@@ -11,6 +11,7 @@
   const MAG_SIZE = 100;           // pistol rounds per full magazine (R to reload)
   const AK_MAG = 500;             // AK-47 rounds per full magazine
   const BOMB_START = 6;           // throwable grenades carried from the start
+  const SNIPER_MAG = 20;          // bolt-action sniper rifle magazine
 
   /* ---- third-person camera tuning ---- */
   const CAM_PIVOT_H = 1.55;       // orbit pivot at the hero's shoulders
@@ -46,6 +47,11 @@
     },
     {
       name: 'BOM', icon: '💣', kind: 'bomb', dmg: 0, cd: 0.9, mag: BOMB_START, range: 0, snd: 'click'
+    },
+    {
+      name: 'SNIPER', icon: '🎯', kind: 'gun', sniper: true, dmg: 125, headDmg: 250, cd: 0.95, mag: SNIPER_MAG, range: 480,
+      spread: 0.002, carHits: 2, snd: 'sniper', tracer: 0xffe880, auto: false,
+      reload: 1.6, recoil: 0.025, recoilYaw: 0.004, bloom: 0.05
     }
   ];
   const ASSIST_ANGLE = 0.22;        // rad (~12.6°) GTA-style hip-fire auto-aim cone
@@ -66,15 +72,16 @@
   /* ---- UNITY CITY (modern, PBR), VICE CITY (neon sunset) & GTA NIGHT (open-world night) palettes ---- */
   const STYLES = {
     modern: {
-      ground: 0x8f9499, road: 0x383c42, sidewalk: 0xa7abb0, grass: 0x4f8f4f,
-      line: 0xeef0f2, water: 0x1c6f92, bridge: 0x767c84, railing: 0x9aa2ab,
-      sand: 0xdcc79c, shallow: 0x2f9fc0, foam: 0xf4fbfe, ocean: 0x10506e,
-      building: [0x9aa4ad, 0xb8bfc6, 0x8a949d, 0x6e7882],
+      // LIBERTY CITY (GTA III 3D): gritty early-2000s concrete, weathered brown/red brick & dark asphalt
+      ground: 0x6a6e73, road: 0x2a2e34, sidewalk: 0x8d9196, grass: 0x466d3e,
+      line: 0xe2b62d, water: 0x24566a, bridge: 0x666b72, railing: 0x7d848c,
+      sand: 0xc8b58f, shallow: 0x33768c, foam: 0xe4edf2, ocean: 0x163d4f,
+      building: [0x7e6859, 0x6f757c, 0x8b624d, 0x5d6269],
       districtPals: {
-        nw: [0xdfe3e6, 0xc8cdd2, 0x9aa4ad, 0xb8bfc6],        // white concrete quarter
-        ne: [0xb07a5a, 0xa5654a, 0xc08a5a, 0x9a6a4a],        // brick quarter
-        sw: [0xd6c8a8, 0xc9b894, 0xbfa87e, 0xd0bd9c],        // sandstone old town
-        se: [0x6a8a9e, 0x5f7f95, 0x8aa8b8, 0x7a95a5]         // blue glass downtown
+        nw: [0x82624e, 0x72777d, 0x916e57, 0x646970],        // Portland industrial brick & concrete
+        ne: [0x8d5742, 0x7a4a38, 0x9c674f, 0x6e4234],        // Chinatown & Red Light brick quarter
+        sw: [0x8e8372, 0x7d7364, 0x9a8974, 0x70685c],        // Old docks & sandstone quarter
+        se: [0x586b7a, 0x4e606e, 0x6a7c8a, 0x5c6d78]         // Staunton slate downtown
       },
       neon: false
     },
@@ -125,7 +132,7 @@
     style: 'modern'     // 'modern' = UNITY CITY (hiện đại), 'neon' = VICE CITY (neon hoàng hôn), 'night' = GTA NIGHT (thành phố về đêm)
   };
   const isNeon = () => settings.style === 'neon' || settings.style === 'night';
-  const STYLE_LABEL = { modern: 'UNITY CITY (hiện đại)', neon: 'VICE CITY (neon hoàng hôn)', night: 'GTA NIGHT (thành phố về đêm)' };
+  const STYLE_LABEL = { modern: 'LIBERTY CITY (GTA III 3D)', neon: 'VICE CITY (neon hoàng hôn)', night: 'GTA NIGHT (thành phố về đêm)' };
   const isVox = () => false;                 // legacy hook: phong cách voxel đã được thay bằng UNITY CITY
   function loadSettings() {
     try {
@@ -223,6 +230,9 @@
     },
     shoot() { this.noise(0.12, 0.5, 2600, true); this.tone(140, 0.09, 'square', 0.25, 50); },
     ak() { this.noise(0.1, 0.55, 2100, true); this.tone(110, 0.08, 'square', 0.24, 45); this.noise(0.04, 0.2, 4200); },
+    sniper() { this.noise(0.26, 0.72, 3200, true); this.tone(92, 0.22, 'sawtooth', 0.34, 28); this.noise(0.08, 0.35, 5200, true); },
+    spray() { this.noise(0.55, 0.26, 4800); this.tone(420, 0.14, 'sine', 0.16, 660); setTimeout(() => this.tone(660, 0.18, 'sine', 0.16, 880), 180); },
+    screech() { this.noise(0.12, 0.09, 2400); this.tone(980 + Math.random() * 160, 0.11, 'sawtooth', 0.035, 760); },
     metalHit() { this.tone(1600 + Math.random() * 800, 0.05, 'square', 0.12, 600); this.noise(0.04, 0.16, 5200); },
     glass() {
       this.noise(0.14, 0.3, 6800);
@@ -382,7 +392,7 @@ carMusicOn() {
   if (!this.ctx || this.carMusic) return;
 
   // Place the audio file at assets/audio/car-radio.mp3
-  const audio = new Audio('assets/audio/The Godfather – Orchestral Suite The Danish National Symphony Orchestra (Live).mp3');
+  const audio = new Audio(encodeURI('assets/audio/The Godfather – Orchestral Suite The Danish National Symphony Orchestra (Live).mp3'));
   audio.preload = 'auto';
   audio.loop = true;
   audio.volume = 1;
@@ -457,12 +467,13 @@ carMusicDuck(on) {
   const SKY_STOPS = {
     modern: {
       morning: [
-        [0.00, '#0e4d8c'], [0.35, '#3d82c4'], [0.48, '#a8cfe8'],
-        [0.52, '#ffe9c0'], [0.58, '#e8f0f6'], [0.75, '#cfe0ee'], [1.00, '#2a3a50']
+        [0.00, '#3e5a78'], [0.32, '#6985a0'], [0.48, '#a7bac8'],
+        [0.54, '#dbe1e4'], [0.64, '#c4cfd8'], [0.80, '#8ea2b4'], [1.00, '#3a4654']
       ],
       afternoon: [
-        [0.00, '#0a63a8'], [0.35, '#2f87c8'], [0.48, '#9cc8e8'],
-        [0.52, '#e8f2f8'], [0.60, '#d8e8f2'], [0.80, '#c2d8e8'], [1.00, '#8fb0c8']
+        // Overcast blue-grey Liberty City GTA III sky
+        [0.00, '#4a6988'], [0.28, '#6f8ea8'], [0.46, '#9eb5c7'],
+        [0.53, '#c8d6e0'], [0.62, '#b9cad6'], [0.82, '#96aebf'], [1.00, '#627788']
       ],
       night: [
         [0.00, '#02030b'], [0.35, '#0a0f26'], [0.48, '#141c3d'],
@@ -505,13 +516,31 @@ carMusicDuck(on) {
     const parts = key.split(':');
     const stops = (SKY_STOPS[parts[0]] || SKY_STOPS.modern)[parts[1] || 'afternoon'] || SKY_STOPS.modern.afternoon;
     const c = document.createElement('canvas');
-    c.width = 48; c.height = 256;
+    c.width = 256; c.height = 256;
     const g = c.getContext('2d');
     const grd = g.createLinearGradient(0, 0, 0, 256);
     stops.forEach(([at, col]) => grd.addColorStop(at, col));
     g.fillStyle = grd;
-    g.fillRect(0, 0, 48, 256);
+    g.fillRect(0, 0, 256, 256);
+    // GTA III overcast cloud streaks painted onto the upper sky dome
+    if (parts[1] !== 'night' && parts[0] !== 'night') {
+      const sr = mulberry32(parts[0] === 'modern' ? 3031 : 9091);
+      for (let i = 0; i < 42; i++) {
+        const x = sr() * 256, y = 26 + sr() * 102;
+        const rw = 26 + sr() * 58, rh = 6 + sr() * 14;
+        const cg = g.createRadialGradient(x, y, 2, x, y, rw);
+        const alpha = parts[0] === 'modern' ? (0.14 + sr() * 0.16) : (0.07 + sr() * 0.08);
+        cg.addColorStop(0, 'rgba(232,240,246,' + alpha.toFixed(2) + ')');
+        cg.addColorStop(0.55, 'rgba(182,196,208,' + (alpha * 0.6).toFixed(2) + ')');
+        cg.addColorStop(1, 'rgba(140,156,170,0)');
+        g.fillStyle = cg;
+        g.beginPath();
+        g.ellipse(x, y, rw, rh, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
     const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
     _skyTex[key] = tex;
     return tex;
   }
@@ -1200,7 +1229,7 @@ carMusicDuck(on) {
           pos[k * 3] = b.x + f[t][0] * b.w / 2;
           pos[k * 3 + 1] = b.y + f[t][1] * b.h / 2;
           pos[k * 3 + 2] = b.z + f[t][2] * b.d / 2;
-          nor[k * 3] = f[3]; nor[k * 3 + 1] = f[4]; nor[k * 3 + 2] = f[5];
+          nor[k * 3] = f[4]; nor[k * 3 + 1] = f[5]; nor[k * 3 + 2] = f[6];
           k++;
         }
       }
@@ -1218,7 +1247,7 @@ carMusicDuck(on) {
     const nor = new Float32Array(items.length * 18);
     let k = 0;
     const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-    const tri = [0, 1, 2, 0, 2, 3];
+    const tri = [0, 2, 1, 0, 3, 2];
     for (const q of items) {
       for (const t of tri) {
         pos[k * 3] = q.x + c[t][0] * q.w / 2;
@@ -1337,7 +1366,8 @@ carMusicDuck(on) {
   }
   // ground-floor shop front: awning, shop windows, door (lit at night)
   function storefrontTextures(variant, neon) {
-    const key = 'sf:' + variant + ':' + (neon ? 1 : 0);
+    const v = Math.abs(variant | 0);
+    const key = 'sf:' + v + ':' + (neon ? 1 : 0);
     if (_facadeTex[key]) return _facadeTex[key];
     const c = document.createElement('canvas');
     c.width = 128; c.height = 64;
@@ -1346,26 +1376,26 @@ carMusicDuck(on) {
     night.width = 128; night.height = 64;
     const ng = night.getContext('2d');
     ng.fillStyle = '#000000'; ng.fillRect(0, 0, 128, 64);
-    g.fillStyle = neon ? '#7a4a58' : '#878c93';
+    g.fillStyle = neon ? '#7a4a58' : '#65696f';
     g.fillRect(0, 0, 128, 64);
     // striped awning over the shop windows
-    const aw = [0xc94f7c, 0x2fa8a0, 0xd9a441, 0x4f6fd9, 0x3f8f5f];
+    const aw = neon ? [0xc94f7c, 0x2fa8a0, 0xd9a441, 0x4f6fd9, 0x3f8f5f] : [0x7d322b, 0x2f5a46, 0x8f6c2e, 0x2d4466, 0x5c3c2e];
     for (let s = 0; s < 8; s++) {
       g.fillStyle = s % 2 ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.14)';
       g.fillRect(s * 16, 34, 16, 10);
-      g.fillStyle = '#' + new THREE.Color(aw[variant % aw.length]).getHexString();
+      g.fillStyle = '#' + new THREE.Color(aw[v % aw.length]).getHexString();
       g.globalAlpha = 0.6;
       g.fillRect(s * 16, 34, 16, 10);
       g.globalAlpha = 1;
     }
     // shop sign board with readable name
-    g.fillStyle = neon ? '#2a1f33' : '#22303c';
+    g.fillStyle = neon ? '#2a1f33' : '#1b2229';
     g.fillRect(4, 46, 120, 16);
-    const signs = ['HOTEL', 'CAFE', '24H', 'SHOP', 'BAR', 'FOOD'];
-    g.fillStyle = neon ? '#ffd76a' : '#e8f0f4';
+    const signs = ['DINER', 'LIQUOR', 'AUTO', 'PAWN', 'DELI', '24H', 'HOTEL', 'CAFE', 'BAR', 'BOILER'];
+    g.fillStyle = neon ? '#ffd76a' : '#f2c86b';
     g.font = 'bold 12px sans-serif';
     g.textAlign = 'center';
-    g.fillText(signs[variant % signs.length], 64, 58);
+    g.fillText(signs[v % signs.length], 64, 58);
     g.textAlign = 'left';
     ng.fillStyle = neon ? '#ffd76a' : '#ffe9b0';
     ng.fillRect(4, 46, 120, 16);
@@ -1452,7 +1482,8 @@ carMusicDuck(on) {
     return tex;
   }
   function concreteTexture(tone, variant) {
-    const key = 'conc:' + tone + ':' + (variant % 3);
+    const v = Math.abs(variant | 0);
+    const key = 'conc:' + tone + ':' + (v % 3);
     if (_surfTex[key]) return _surfTex[key];
     const c = document.createElement('canvas');
     c.width = 128; c.height = 128;
@@ -1772,11 +1803,11 @@ carMusicDuck(on) {
       if (h > 30) pal = S.districtPals.se;              // glass curtain walls for skyscrapers
     }
     const tower = h > 30;
-    const variant = (minX * 13 + minZ * 7) | 0;
+    const variant = Math.abs((minX * 13 + minZ * 7) | 0);
     const baseC = pal[(rng() * pal.length) | 0];
 
     const emissiveMats = [];
-    const surf = !neon && districtKey === 'ne' ? 'brick' : 'conc';   // brick quarter, concrete elsewhere
+    const surf = !neon && (districtKey === 'ne' || (districtKey === 'nw' && (variant % 2 === 0))) ? 'brick' : 'conc';
     const sideMat = tower ? glassTowerMaterial(variant, neon) : facadeMaterial(baseC, variant, neon, surf);
     const topMat = new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.95 });
     const mats = [sideMat, sideMat, topMat, topMat, sideMat, sideMat];
@@ -1803,6 +1834,22 @@ carMusicDuck(on) {
     band.position.set(mx, 0.02 + 0.675, mz);
     worldGroup.add(band);
     buildingMeshes.push(band);
+
+    // GTA III iron fire-escape balconies on brick mid-rise buildings
+    if (!neon && surf === 'brick' && h >= 8 && h <= 24 && w >= 7) {
+      const feMat = mat(0x23262a, { roughness: 0.7, metalness: 0.6 });
+      const zSide = faceFront ? (maxZ + 0.34) : (minZ - 0.34);
+      const floors = Math.min(4, Math.floor((h - 3) / 3.4));
+      const feSpecs = [];
+      for (let fl = 0; fl < floors; fl++) {
+        const fy = 3.2 + fl * 3.4;
+        feSpecs.push({ x: mx, y: fy, z: zSide, w: 3.1, h: 0.1, d: 0.6 });
+        feSpecs.push({ x: mx, y: fy + 0.45, z: zSide + (faceFront ? 0.27 : -0.27), w: 3.1, h: 0.07, d: 0.07 });
+        feSpecs.push({ x: mx - 1.5, y: fy + 0.25, z: zSide, w: 0.07, h: 0.5, d: 0.55 });
+        feSpecs.push({ x: mx + 1.5, y: fy + 0.25, z: zSide, w: 0.07, h: 0.5, d: 0.55 });
+      }
+      if (feSpecs.length) worldGroup.add(mergeBoxes(feSpecs, feMat));
+    }
 
     // rooftop props: AC units, water tank; antennas on towers
     if (h > 12) {
@@ -2211,6 +2258,318 @@ carMusicDuck(on) {
     buildInteriorBar(gx(8), gz(2), 'CLUB', 0xffd23f);
     buildInteriorBar(gx(3), gz(8), 'BAR', 0xff3fa4);
   }
+
+  /* ================================================================
+     GTA III LIBERTY CITY LANDMARKS:
+     1) EDDIE'S USED BOILER SUPPLY CO. INC. / Pay 'n' Spray Garage
+        with animated glowing blue circular marker ring
+     2) Unfinished Multi-Story Concrete Construction Site Building
+     3) Elevated Train Viaduct (L-Train) + 3-Car Moving Subway Train
+     ================================================================ */
+  let eddieGarage = null;
+  let constructionSite = null;
+  let elTrain = null;
+
+  function makeSignTexture(lines, bg, fg, accent) {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = bg || '#1b1d20';
+    g.fillRect(0, 0, 512, 128);
+    g.strokeStyle = accent || '#c9a050';
+    g.lineWidth = 6;
+    g.strokeRect(5, 5, 502, 118);
+    g.fillStyle = fg || '#f4efe2';
+    g.textAlign = 'center';
+    if (lines.length === 1) {
+      g.font = 'bold 42px sans-serif';
+      g.fillText(lines[0], 256, 78);
+    } else {
+      g.font = 'bold 34px sans-serif';
+      g.fillText(lines[0], 256, 54);
+      g.font = 'bold 24px sans-serif';
+      g.fillStyle = accent || '#e6b850';
+      g.fillText(lines[1], 256, 96);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.LinearFilter;
+    return tex;
+  }
+
+  function buildEddieGarage(minX, minZ, maxX, maxZ) {
+    const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
+    const brickM = new THREE.MeshStandardMaterial({ map: brickTexture(0x6e4736), roughness: 0.9 });
+    const concM = new THREE.MeshStandardMaterial({ map: concreteTexture(0x5c6066, 2), roughness: 0.92 });
+    const darkSteel = mat(0x282c32, { roughness: 0.55, metalness: 0.65 });
+    const doorSteel = mat(0x454a52, { roughness: 0.6, metalness: 0.55 });
+    const roofM = new THREE.MeshStandardMaterial({ map: roofTexture(), roughness: 0.95 });
+
+    const bMinX = minX + 1.2, bMaxX = mx + 3.2;
+    const bMinZ = minZ + 1.5, bMaxZ = maxZ - 1.5;
+    const bw = bMaxX - bMinX, bd = bMaxZ - bMinZ, bh = 7.4;
+    const bcx = (bMinX + bMaxX) / 2, bcz = (bMinZ + bMaxZ) / 2;
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), [brickM, brickM, roofM, roofM, brickM, brickM]);
+    body.position.set(bcx, bh / 2 + 0.02, bcz);
+    body.castShadow = true; body.receiveShadow = true;
+    worldGroup.add(body);
+    buildingMeshes.push(body);
+    buildingBoxes.push({
+      minX: bMinX, maxX: bMaxX, minZ: bMinZ, maxZ: bMaxZ, h: bh,
+      cx: bcx, cz: bcz, mats: [brickM, roofM], fade: 1, lastOp: 1, emissiveMats: []
+    });
+
+    worldGroup.add(box(bw + 0.5, 0.55, bd + 0.5, 0x3b3835, bcx, bh + 0.3, bcz));
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 4.2, 8), darkSteel);
+    stack.position.set(bMinX + 2.4, bh + 2.1, bMinZ + 3.2);
+    worldGroup.add(stack);
+    const boilerTank = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 3.6, 10), mat(0x525860, { roughness: 0.65, metalness: 0.5 }));
+    boilerTank.rotation.z = Math.PI / 2;
+    boilerTank.position.set(bcx, bh + 1.25, bMaxZ - 3.5);
+    worldGroup.add(boilerTank);
+
+    const bayFrame = box(0.42, 4.2, 7.6, 0x1e2126, bMaxX + 0.14, 2.12, bcz);
+    worldGroup.add(bayFrame);
+    const bayDoor = box(0.28, 3.85, 6.8, 0x3e444c, bMaxX + 0.22, 1.95, bcz);
+    bayDoor.material = doorSteel;
+    worldGroup.add(bayDoor);
+    const ribSpecs = [];
+    for (let ry = 0.45; ry <= 3.65; ry += 0.4) {
+      ribSpecs.push({ x: bMaxX + 0.37, y: ry, z: bcz, w: 0.06, h: 0.07, d: 6.7 });
+    }
+    worldGroup.add(mergeBoxes(ribSpecs, darkSteel));
+
+    const signTex = makeSignTexture(["EDDIE'S USED BOILER", "SUPPLY CO. INC. • PAY 'N' SPRAY"], '#1a1c1e', '#f2ece0', '#e5b84b');
+    const signM = new THREE.MeshStandardMaterial({
+      map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.35, roughness: 0.5
+    });
+    const signMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.95, 11.4),
+      [signM, signM, darkSteel, darkSteel, darkSteel, darkSteel]);
+    signMesh.position.set(bMaxX + 0.25, bh - 1.15, bcz);
+    worldGroup.add(signMesh);
+    lampBulbs.push(signM);
+
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(maxX - bMaxX + 0.4, bd), concM);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set((bMaxX + maxX) / 2, 0.035, bcz);
+    apron.receiveShadow = true;
+    worldGroup.add(apron);
+    for (const bz of [bcz - 4.3, bcz + 4.3]) {
+      const boll = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.95, 8), mat(0xd8a824, { roughness: 0.6 }));
+      boll.position.set(bMaxX + 0.9, 0.48, bz);
+      worldGroup.add(boll);
+    }
+
+    const ringX = bMaxX + 4.4, ringZ = bcz;
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x00b8ff, transparent: true, opacity: 0.94, side: THREE.DoubleSide
+    });
+    const ringMesh = new THREE.Mesh(new THREE.RingGeometry(1.75, 2.35, 32), ringMat);
+    ringMesh.rotation.x = -Math.PI / 2;
+    ringMesh.position.set(ringX, 0.09, ringZ);
+    worldGroup.add(ringMesh);
+    const pillarMat = new THREE.MeshBasicMaterial({
+      color: 0x1ea4ff, transparent: true, opacity: 0.36, side: THREE.DoubleSide, depthWrite: false
+    });
+    const pillarMesh = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.05, 2.2, 24, 1, true), pillarMat);
+    pillarMesh.position.set(ringX, 1.15, ringZ);
+    worldGroup.add(pillarMesh);
+
+    eddieGarage = {
+      x: ringX, z: ringZ, r: 3.1,
+      carSpawnX: maxX - 1.6, carSpawnZ: bMinZ + 4.2,
+      ring: ringMesh, pillar: pillarMesh, cd: 0
+    };
+  }
+
+  function buildConstructionSite(minX, minZ, maxX, maxZ) {
+    const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
+    const rawConc = new THREE.MeshStandardMaterial({ map: concreteTexture(0x888c90, 1), roughness: 0.96 });
+    const slabConc = new THREE.MeshStandardMaterial({ map: concreteTexture(0x767a7e, 0), roughness: 0.95 });
+    const girderM = mat(0x7c3626, { roughness: 0.68, metalness: 0.45 });
+    const woodM = mat(0x9a7446, { roughness: 0.92 });
+    const coneM = mat(0xf26419, { roughness: 0.65 });
+
+    const lot = new THREE.Mesh(new THREE.PlaneGeometry(BLOCK - 1.4, BLOCK - 1.4), mat(0x6c665d, { roughness: 1 }));
+    lot.rotation.x = -Math.PI / 2; lot.position.set(mx, 0.032, mz); lot.receiveShadow = true;
+    worldGroup.add(lot);
+
+    const sx = mx + 1.5, sz = mz;
+    const sw = 16.5, sd = 17.0, floors = 4, fh = 3.5;
+    const slabSpecs = [], colSpecs = [], girderSpecs = [];
+    for (let fl = 1; fl <= floors; fl++) {
+      const fy = fl * fh;
+      slabSpecs.push({ x: sx, y: fy, z: sz, w: sw, h: 0.38, d: sd });
+      girderSpecs.push({ x: sx, y: fy - 0.25, z: sz - sd / 2 + 0.15, w: sw, h: 0.28, d: 0.24 });
+      girderSpecs.push({ x: sx, y: fy - 0.25, z: sz + sd / 2 - 0.15, w: sw, h: 0.28, d: 0.24 });
+      girderSpecs.push({ x: sx - sw / 2 + 0.15, y: fy - 0.25, z: sz, w: 0.24, h: 0.28, d: sd });
+      girderSpecs.push({ x: sx + sw / 2 - 0.15, y: fy - 0.25, z: sz, w: 0.24, h: 0.28, d: sd });
+    }
+    const totalH = floors * fh + 1.6;
+    for (const cxOff of [-sw / 2 + 0.55, 0, sw / 2 - 0.55]) {
+      for (const czOff of [-sd / 2 + 0.55, 0, sd / 2 - 0.55]) {
+        colSpecs.push({ x: sx + cxOff, y: totalH / 2, z: sz + czOff, w: 0.72, h: totalH, d: 0.72 });
+      }
+    }
+    const coreW = 4.6, coreD = 5.0, coreH = floors * fh + 2.6;
+    const coreMesh = new THREE.Mesh(new THREE.BoxGeometry(coreW, coreH, coreD), rawConc);
+    coreMesh.position.set(sx + 2.0, coreH / 2, sz);
+    coreMesh.castShadow = true; coreMesh.receiveShadow = true;
+    worldGroup.add(coreMesh);
+    buildingMeshes.push(coreMesh);
+    buildingBoxes.push({
+      minX: sx + 2.0 - coreW / 2, maxX: sx + 2.0 + coreW / 2,
+      minZ: sz - coreD / 2, maxZ: sz + coreD / 2,
+      h: coreH, cx: sx + 2.0, cz: sz, mats: [rawConc], fade: 1, lastOp: 1, emissiveMats: []
+    });
+
+    const slabsM = mergeBoxes(slabSpecs, slabConc);
+    const colsM = mergeBoxes(colSpecs, rawConc);
+    const girdersM = mergeBoxes(girderSpecs, girderM);
+    worldGroup.add(slabsM, colsM, girdersM);
+    buildingMeshes.push(slabsM, colsM);
+
+    const scaffSpecs = [
+      { x: sx - sw / 2 - 1.1, y: 2.8, z: sz - 2.5, w: 1.5, h: 0.14, d: 7.4 },
+      { x: sx - sw / 2 - 1.1, y: 5.9, z: sz - 2.5, w: 1.5, h: 0.14, d: 7.4 },
+      { x: sx - sw / 2 - 2.2, y: 0.7, z: sz + 5.6, w: 1.4, h: 1.4, d: 1.4 },
+      { x: sx - sw / 2 - 2.2, y: 0.55, z: sz + 3.8, w: 1.1, h: 1.1, d: 1.1 }
+    ];
+    worldGroup.add(mergeBoxes(scaffSpecs, woodM));
+    for (let ci = 0; ci < 5; ci++) {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 7), coneM);
+      cone.position.set(minX + 1.2, 0.36, minZ + 3.5 + ci * 4.5);
+      worldGroup.add(cone);
+    }
+
+    worldGroup.add(box(0.85, 8.5, 0.85, 0xd8a21e, sx - 2.4, floors * fh + 4.3, sz - 2.5));
+    worldGroup.add(box(13.0, 0.75, 0.75, 0xd8a21e, sx + 1.2, floors * fh + 8.3, sz - 2.5));
+
+    constructionSite = {
+      x: sx, z: sz,
+      minX, maxX, minZ, maxZ,
+      patrolPoints: [
+        { x: sx - sw / 2 - 2.2, z: sz - 5.2 },
+        { x: sx - sw / 2 - 2.2, z: sz + 1.5 },
+        { x: sx - 3.0, z: sz - 6.0 },
+        { x: sx - 3.0, z: sz + 6.2 }
+      ]
+    };
+  }
+
+  function buildElevatedTrain() {
+    const vx = cx(3);
+    const zStart = cz(1), zEnd = cz(9);
+    const deckY = 6.9;
+    const steelM = mat(0x3a4048, { roughness: 0.62, metalness: 0.55 });
+    const pierM = new THREE.MeshStandardMaterial({ map: concreteTexture(0x6e7379, 0), roughness: 0.92 });
+    const tieM = mat(0x4b3b2c, { roughness: 0.95 });
+
+    const pierSpecs = [], beamSpecs = [], tieSpecs = [];
+    for (let z = zStart; z <= zEnd; z += 17.5) {
+      if (Math.abs(z - RIVER_Z) < RIVER_HALF + 2.5) continue;
+      pierSpecs.push({ x: vx - 5.15, y: deckY / 2, z, w: 0.85, h: deckY, d: 0.95 });
+      pierSpecs.push({ x: vx + 5.15, y: deckY / 2, z, w: 0.85, h: deckY, d: 0.95 });
+      beamSpecs.push({ x: vx, y: deckY - 0.35, z, w: 11.2, h: 0.72, d: 0.9 });
+    }
+    const len = zEnd - zStart;
+    const midZ = (zStart + zEnd) / 2;
+    beamSpecs.push({ x: vx - 2.35, y: deckY + 0.12, z: midZ, w: 0.45, h: 0.88, d: len });
+    beamSpecs.push({ x: vx + 2.35, y: deckY + 0.12, z: midZ, w: 0.45, h: 0.88, d: len });
+    beamSpecs.push({ x: vx, y: deckY - 0.08, z: midZ, w: 4.5, h: 0.22, d: len });
+    for (let z = zStart + 1; z < zEnd; z += 2.2) {
+      tieSpecs.push({ x: vx, y: deckY + 0.09, z, w: 3.4, h: 0.12, d: 0.34 });
+    }
+    worldGroup.add(mergeBoxes(pierSpecs, pierM));
+    worldGroup.add(mergeBoxes(beamSpecs, steelM));
+    worldGroup.add(mergeBoxes(tieSpecs, tieM));
+    worldGroup.add(box(0.14, 0.14, len, 0x9aa2ab, vx - 0.95, deckY + 0.2, midZ));
+    worldGroup.add(box(0.14, 0.14, len, 0x9aa2ab, vx + 0.95, deckY + 0.2, midZ));
+
+    const trainGrp = new THREE.Group();
+    const carBodyM = mat(0x9ca4ad, { roughness: 0.38, metalness: 0.72 });
+    const stripeM = mat(0x28568e, { roughness: 0.45, metalness: 0.4 });
+    const winM = new THREE.MeshStandardMaterial({
+      color: 0xffe6a8, emissive: 0xffd278, emissiveIntensity: 0.55, roughness: 0.25
+    });
+    const headM = new THREE.MeshBasicMaterial({ color: 0xfff5c0 });
+    const tailM = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
+    for (let c = -1; c <= 1; c++) {
+      const czOff = c * 11.4;
+      const car = new THREE.Mesh(new THREE.BoxGeometry(2.75, 2.85, 10.6), carBodyM);
+      car.position.set(0, 1.82, czOff);
+      car.castShadow = true;
+      trainGrp.add(car);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.24, 10.4), mat(0x525860, { roughness: 0.7 }));
+      roof.position.set(0, 3.32, czOff);
+      trainGrp.add(roof);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.81, 0.38, 10.55), stripeM);
+      stripe.position.set(0, 1.38, czOff);
+      trainGrp.add(stripe);
+      for (let w = -3.8; w <= 3.8; w += 1.9) {
+        const swin = new THREE.Mesh(new THREE.BoxGeometry(2.83, 0.85, 1.25), winM);
+        swin.position.set(0, 2.25, czOff + w);
+        trainGrp.add(swin);
+      }
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.52, 9.2), mat(0x1f2328, { roughness: 0.85 }));
+      bogie.position.set(0, 0.35, czOff);
+      trainGrp.add(bogie);
+    }
+    for (const lx of [-0.75, 0.75]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.14), headM);
+      hl.position.set(lx, 1.25, 16.72);
+      trainGrp.add(hl);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.14), tailM);
+      tl.position.set(lx, 1.25, -16.72);
+      trainGrp.add(tl);
+    }
+    trainGrp.position.set(vx, deckY + 0.26, cz(4) - 24);
+    worldGroup.add(trainGrp);
+    elTrain = { group: trainGrp, x: vx, y: deckY + 0.26, z: cz(4) - 24, zMin: zStart + 20, zMax: zEnd - 20, dir: 1, speed: 19 };
+  }
+
+  function updateGTA3World(dt, tNow) {
+    if (elTrain && elTrain.group) {
+      elTrain.z += elTrain.dir * elTrain.speed * dt;
+      if (elTrain.z > elTrain.zMax) { elTrain.z = elTrain.zMax; elTrain.dir = -1; }
+      else if (elTrain.z < elTrain.zMin) { elTrain.z = elTrain.zMin; elTrain.dir = 1; }
+      elTrain.group.position.z = elTrain.z;
+    }
+    if (eddieGarage && eddieGarage.ring) {
+      const pulse = 1 + Math.sin(tNow * 4.2) * 0.08;
+      eddieGarage.ring.scale.set(pulse, pulse, 1);
+      eddieGarage.ring.rotation.z = tNow * 0.9;
+      if (eddieGarage.pillar) {
+        eddieGarage.pillar.material.opacity = 0.15 + Math.sin(tNow * 4.2) * 0.08;
+      }
+      if (eddieGarage.cd > 0) eddieGarage.cd -= dt;
+      if (player && !player.dead && eddieGarage.cd <= 0) {
+        const px = player.inCar ? player.inCar.pos.x : player.pos.x;
+        const pz = player.inCar ? player.inCar.pos.z : player.pos.z;
+        if (Math.hypot(px - eddieGarage.x, pz - eddieGarage.z) < eddieGarage.r) {
+          eddieGarage.cd = 6.5;
+          if (player.inCar) {
+            const car = player.inCar;
+            car.shot = 0; car.fuseT = undefined; car.dead = false;
+            if (car.body && car.kind !== 'flame' && !car.isPolice && !car.isTaxi) {
+              const sprayCols = [0x1c2838, 0x8f1d24, 0x243b2c, 0x3b234a, 0xc89b2b, 0x3a4654, 0x16181c];
+              car.body.material.color.setHex(sprayCols[(Math.random() * sprayCols.length) | 0]);
+            }
+            player.wanted = 0; player.crimeTimer = 0; updateWantedHUD();
+            if (player.cash >= 100) addCash(-100, false);
+            Sfx.spray();
+            toast("EDDIE'S PAY 'N' SPRAY — XE MỚI TINH & XÓA TRUY NÃ!");
+          } else {
+            player.hp = player.maxHp;
+            player.armor = Math.max(player.armor, Math.round(player.maxArmor * 0.75));
+            updateHealthHUD();
+            Sfx.spray();
+            toast("EDDIE'S GARAGE — ĐÃ HỒI MÁU & GIÁP!");
+          }
+        }
+      }
+    }
+  }
   // a fresh crowd inside one bar: 4 sexy bikini dancers + 2 party people
   function spawnInteriorPatrons(ib) {
     const prng = mulberry32(1234000 + interiorBars.indexOf(ib) * 7);
@@ -2365,22 +2724,32 @@ carMusicDuck(on) {
     }
 
     // lane markings + crosswalks: all merged into ONE draw call
-    const marks = [];
+    // GTA III road markings: DOUBLE YELLOW CENTERLINES + crisp white zebra crosswalks
+    const yellowMarks = [];
+    const whiteMarks = [];
     for (let i = 0; i <= N; i++) {
       for (let s = -CENTER; s < CENTER; s += 8) {
-        marks.push({ x: s + 2, z: cz(i), w: 3.2, d: 0.28, y: 0.03 });
-        marks.push({ x: cx(i), z: s + 2, w: 0.28, d: 3.2, y: 0.03 });
+        const mod = (((s + 2 + CENTER) % CELL) + CELL) % CELL;
+        if (mod > 6 && mod < CELL - 6) {
+          yellowMarks.push({ x: s + 2, z: cz(i) - 0.16, w: 7.4, d: 0.12, y: 0.031 });
+          yellowMarks.push({ x: s + 2, z: cz(i) + 0.16, w: 7.4, d: 0.12, y: 0.031 });
+          yellowMarks.push({ x: cx(i) - 0.16, z: s + 2, w: 0.12, d: 7.4, y: 0.031 });
+          yellowMarks.push({ x: cx(i) + 0.16, z: s + 2, w: 0.12, d: 7.4, y: 0.031 });
+        }
       }
       for (let j = 0; j <= N; j++) {
-        for (let k = -2; k <= 2; k++) {
-          marks.push({ x: cx(i) + k * 0.8, z: cz(j) - ROAD / 2 - 2.6, w: 0.5, d: 3.4, y: 0.032 });
+        for (let k = -3; k <= 3; k++) {
+          whiteMarks.push({ x: cx(i) + k * 0.95, z: cz(j) - ROAD / 2 - 1.4, w: 0.44, d: 2.3, y: 0.033 });
+          whiteMarks.push({ x: cx(i) + k * 0.95, z: cz(j) + ROAD / 2 + 1.4, w: 0.44, d: 2.3, y: 0.033 });
+          whiteMarks.push({ x: cx(i) - ROAD / 2 - 1.4, z: cz(j) + k * 0.95, w: 2.3, d: 0.44, y: 0.033 });
+          whiteMarks.push({ x: cx(i) + ROAD / 2 + 1.4, z: cz(j) + k * 0.95, w: 2.3, d: 0.44, y: 0.033 });
         }
       }
     }
-    const markMat2 = mat(C.line, { roughness: 0.9 });
-    markMat2.polygonOffset = true;
-    markMat2.polygonOffsetFactor = -3;
-    markMat2.polygonOffsetUnits = -3;
+    const yellowMat = mat(C.line, { roughness: 0.85 });
+    yellowMat.polygonOffset = true; yellowMat.polygonOffsetFactor = -3; yellowMat.polygonOffsetUnits = -3;
+    const whiteMat = mat(0xe6e8ec, { roughness: 0.85 });
+    whiteMat.polygonOffset = true; whiteMat.polygonOffsetFactor = -4; whiteMat.polygonOffsetUnits = -4;
 
     // ---- river splitting the city (GTA 1 style), crossed by bridges on every avenue ----
     const riverBed = box(ISLE * 2, 0.3, RIVER_HALF * 2 + 2, 0x6a5a48, 0, 0.15, RIVER_Z);
@@ -2429,6 +2798,8 @@ carMusicDuck(on) {
       blockMap.push(bm);
       const barHere = interiorBars.find(ib =>
         Math.abs(bxc - ib.x) < ib.w / 2 + 3 && Math.abs(bzc - ib.z) < ib.d / 2 + 3);
+      const isEddieLot = (bi === 3 && bj === 4);
+      const isConstructLot = (bi === 4 && bj === 4);
       const sw = new THREE.Mesh(new THREE.PlaneGeometry(BLOCK, BLOCK), sidewalkMat);
       sw.rotation.x = -Math.PI / 2;
       sw.position.set((minX + maxX) / 2, 0.02, (minZ + maxZ) / 2);
@@ -2496,7 +2867,7 @@ carMusicDuck(on) {
         addBench(gx - 2, gz + 2, rng() * Math.PI);
         addLamp(gx + 1, gz - 1);
       }
-      if (barHere) {
+      if (barHere || isEddieLot || isConstructLot) {
         worldGroup.children.length = keepI.w;
         buildingBoxes.length = keepI.b;
         buildingMeshes.length = keepI.m;
@@ -2504,9 +2875,14 @@ carMusicDuck(on) {
         _lampPoles.length = keepI.p;
         _lampHeads.length = keepI.h;
         _lampBulbSpecs.length = keepI.s;
-        bm.bar = true;
+        if (barHere) bm.bar = true;
+        if (isEddieLot) buildEddieGarage(minX, minZ, maxX, maxZ);
+        if (isConstructLot) buildConstructionSite(minX, minZ, maxX, maxZ);
       }
     }
+
+    // ---- GTA III Elevated Train Viaduct (L-Train) + moving 3-car subway train ----
+    buildElevatedTrain();
 
     // ---- the beach bar on the north shore: dance floor + party crowd ----
     buildBar(55, -(GROUND_HALF - 7.5));
@@ -2579,7 +2955,8 @@ carMusicDuck(on) {
       worldGroup.add(truss2);
       // lane markings across the deck (merged)
       for (let s = RIVER_Z - RIVER_HALF + 3; s < RIVER_Z + RIVER_HALF - 3; s += 8) {
-        marks.push({ x: cx(i), z: s, w: 0.28, d: 3.2, y: DECK_Y + 0.02 });
+        yellowMarks.push({ x: cx(i) - 0.16, z: s, w: 0.12, d: 6.4, y: DECK_Y + 0.03 });
+        yellowMarks.push({ x: cx(i) + 0.16, z: s, w: 0.12, d: 6.4, y: DECK_Y + 0.03 });
       }
       // bridge lamps on both rails
       for (const px of [cx(i) - ROAD / 2 + 0.45, cx(i) + ROAD / 2 - 0.45]) {
@@ -2619,7 +2996,8 @@ carMusicDuck(on) {
       }
     }
 
-    worldGroup.add(mergeGroundQuads(marks, markMat2));
+    if (yellowMarks.length) worldGroup.add(mergeGroundQuads(yellowMarks, yellowMat));
+    if (whiteMarks.length) worldGroup.add(mergeGroundQuads(whiteMarks, whiteMat));
     buildLampMeshes();
     scene.add(worldGroup);
     built = true;
@@ -2749,17 +3127,17 @@ carMusicDuck(on) {
   const G_EAR = () => sg('ear', () => { const g = new THREE.SphereGeometry(0.034, 8, 6); g.scale(1, 1.5, 0.65); return g; });
   const G_JAW = () => sg('jaw', () => { const g = new THREE.SphereGeometry(0.145, 12, 10); g.scale(0.85, 0.5, 0.72); return g; });
   const G_NECK = () => sg('neck', () => new THREE.CylinderGeometry(0.048, 0.058, 0.17, 10));
-  const G_TORSO = () => sg('torso', () => { const g = new THREE.CylinderGeometry(0.24, 0.2, 0.58, 12); g.scale(1, 1, 0.76); return g; });
+  const G_TORSO = () => sg('torso', () => { const g = new THREE.CylinderGeometry(0.255, 0.215, 0.58, 12); g.scale(1, 1, 0.80); return g; });
   const G_SHOULDER = () => sg('shoulder', () => { const g = new THREE.SphereGeometry(0.085, 10, 8); g.scale(1, 0.85, 0.85); return g; });
   const G_CHEST = () => sg('chest', () => { const g = new THREE.SphereGeometry(0.1, 10, 8); g.scale(0.9, 0.8, 0.7); return g; });
-  const G_PELVIS = () => sg('pelvis', () => { const g = new THREE.SphereGeometry(0.2, 12, 10); g.scale(0.9, 0.55, 0.65); return g; });
+  const G_PELVIS = () => sg('pelvis', () => { const g = new THREE.SphereGeometry(0.215, 12, 10); g.scale(0.95, 0.62, 0.72); return g; });
   const G_BELT = () => sg('belt', () => new THREE.BoxGeometry(0.36, 0.05, 0.275));
   const G_SKIRT = () => sg('skirt', () => new THREE.CylinderGeometry(0.28, 0.45, 0.46, 12));
-  const G_ARM_UP = () => sg('armup', () => { const g = new THREE.CylinderGeometry(0.062, 0.068, 0.3, 9); g.translate(0, -0.15, 0); return g; });
-  const G_ARM_LO = () => sg('armlo', () => { const g = new THREE.CylinderGeometry(0.05, 0.04, 0.28, 9); g.translate(0, -0.42, 0); return g; });
+  const G_ARM_UP = () => sg('armup', () => { const g = new THREE.CylinderGeometry(0.072, 0.066, 0.31, 9); g.translate(0, -0.15, 0); return g; });
+  const G_ARM_LO = () => sg('armlo', () => { const g = new THREE.CylinderGeometry(0.058, 0.048, 0.28, 9); g.translate(0, -0.42, 0); return g; });
   const G_HAND = () => sg('hand', () => new THREE.BoxGeometry(0.11, 0.14, 0.13));
-  const G_LEG_UP = () => sg('legup', () => { const g = new THREE.CylinderGeometry(0.084, 0.068, 0.42, 9); g.translate(0, -0.21, 0); return g; });
-  const G_LEG_LO = () => sg('leglo', () => { const g = new THREE.CylinderGeometry(0.06, 0.046, 0.4, 9); g.translate(0, -0.58, 0); return g; });
+  const G_LEG_UP = () => sg('legup', () => { const g = new THREE.CylinderGeometry(0.102, 0.088, 0.43, 9); g.translate(0, -0.21, 0); return g; });
+  const G_LEG_LO = () => sg('leglo', () => { const g = new THREE.CylinderGeometry(0.084, 0.068, 0.40, 9); g.translate(0, -0.58, 0); return g; });
   const G_SHOE = () => sg('shoe', () => { const g = new THREE.BoxGeometry(0.2, 0.11, 0.32); g.translate(0, -0.02, 0.06); return g; });
   const G_SOLE = () => sg('sole', () => { const g = new THREE.BoxGeometry(0.2, 0.035, 0.33); g.translate(0, -0.085, 0.06); return g; });
   const G_HAIR = () => sg('hair', () => new THREE.SphereGeometry(0.175, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52));
@@ -2785,7 +3163,8 @@ carMusicDuck(on) {
   // head sphere so pedestrians get a real Gangstar-style face (front = u 0.25)
   const _faceTex = {};
   function faceTexture(skin, variant) {
-    const key = 'face:' + skin + ':' + (variant % 5);
+    const v = Math.abs(variant | 0);
+    const key = 'face:' + skin + ':' + (v % 5);
     if (_faceTex[key]) return _faceTex[key];
     const c = document.createElement('canvas');
     c.width = 128; c.height = 128;
@@ -2890,7 +3269,8 @@ carMusicDuck(on) {
   // woven fabric: fold shading + weave speckle (wraps around the torso UVs)
   const _clothTex = {};
   function clothTexture(base, variant) {
-    const key = 'cloth:' + base + ':' + (variant % 4);
+    const v = Math.abs(variant | 0);
+    const key = 'cloth:' + base + ':' + (v % 4);
     if (_clothTex[key]) return _clothTex[key];
     const c = document.createElement('canvas');
     c.width = 128; c.height = 128;
@@ -2924,7 +3304,8 @@ carMusicDuck(on) {
   // denim twill weave for trousers
   const _denimTex = {};
   function denimTexture(base, variant) {
-    const key = 'denim:' + base + ':' + (variant % 4);
+    const v = Math.abs(variant | 0);
+    const key = 'denim:' + base + ':' + (v % 4);
     if (_denimTex[key]) return _denimTex[key];
     const c = document.createElement('canvas');
     c.width = 128; c.height = 128;
@@ -3017,19 +3398,89 @@ carMusicDuck(on) {
   }
   const PRINT_ACCENTS = [0xff3fa4, 0x2fa8a0, 0xffcf4f, 0x7a4a22, 0xff6f91, 0xf7f0e0, 0x2f6fbf];
 
+  // GTA III Claude-style black leather jacket texture (grain + center zip + seam creases)
+  function leatherJacketTexture() {
+    if (_shirtTex.claudeLeather) return _shirtTex.claudeLeather;
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#181a1f';
+    g.fillRect(0, 0, 128, 128);
+    const lr = mulberry32(3003);
+    // leather pebble grain & subtle highlights
+    for (let i = 0; i < 650; i++) {
+      g.fillStyle = lr() < 0.45 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.22)';
+      g.fillRect((lr() * 128) | 0, (lr() * 128) | 0, 2, 1);
+    }
+    // leather jacket vertical seams & glossy shoulder folds
+    for (const sx of [16, 48, 80, 112]) {
+      const sg2 = g.createLinearGradient(sx - 6, 0, sx + 6, 0);
+      sg2.addColorStop(0, 'rgba(0,0,0,0.28)');
+      sg2.addColorStop(0.5, 'rgba(130,145,165,0.12)');
+      sg2.addColorStop(1, 'rgba(0,0,0,0.28)');
+      g.fillStyle = sg2;
+      g.fillRect(sx - 6, 0, 12, 128);
+    }
+    // metallic center zipper line + inner dark tee strip
+    g.fillStyle = '#252830';
+    g.fillRect(28, 0, 8, 128);
+    g.fillStyle = '#8b929c';
+    g.fillRect(31, 6, 2, 116);
+    // chest pocket flaps
+    g.fillStyle = '#111317';
+    g.fillRect(10, 36, 15, 4);
+    g.fillRect(39, 36, 15, 4);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    _shirtTex.claudeLeather = tex;
+    return tex;
+  }
+
+  // GTA III olive-green military cargo pants camo texture
+  function camoTexture() {
+    if (_denimTex.claudeCamo) return _denimTex.claudeCamo;
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#4e5b3a';
+    g.fillRect(0, 0, 128, 128);
+    const lr = mulberry32(4114);
+    const cols = ['#384229', '#616d47', '#3d3427', '#2b3123'];
+    for (let i = 0; i < 42; i++) {
+      g.fillStyle = cols[(lr() * cols.length) | 0];
+      const x = lr() * 128, y = lr() * 128;
+      g.beginPath();
+      g.ellipse(x, y, 8 + lr() * 14, 5 + lr() * 10, lr() * Math.PI, 0, Math.PI * 2);
+      g.fill();
+    }
+    // cargo pocket stitch accents
+    g.strokeStyle = 'rgba(0,0,0,0.22)';
+    g.lineWidth = 1.5;
+    g.strokeRect(10, 56, 36, 30);
+    g.strokeRect(74, 56, 36, 30);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    _denimTex.claudeCamo = tex;
+    return tex;
+  }
+
   function makeHuman(opt) {
     const g = new THREE.Group();
     const female = !!opt.female;
     const bikini = !!opt.bikini;
     const skin = opt.skin || 0xe8b88a, shirt = opt.shirt || 0x3366ff, pants = opt.pants || 0x2c2c34;
-    const variant = opt.variant === undefined ? ((skin * 7 + shirt) | 0) : opt.variant;
+    const variant = Math.abs((opt.variant === undefined ? ((skin * 7 + shirt) | 0) : opt.variant) | 0);
     const skinTex = skinTexture(skin);
     const skinM = new THREE.MeshStandardMaterial({ color: 0xffffff, map: skinTex, roughness: 0.68 });
     const headM = new THREE.MeshStandardMaterial({ color: 0xffffff, map: faceTexture(skin, variant), roughness: 0.62 });
-    const pantsM = new THREE.MeshStandardMaterial({ color: 0xffffff, map: denimTexture(pants, variant), roughness: 0.85 });
+    const pantsM = opt.camo
+      ? new THREE.MeshStandardMaterial({ color: 0xffffff, map: camoTexture(), roughness: 0.88 })
+      : new THREE.MeshStandardMaterial({ color: 0xffffff, map: denimTexture(pants, variant), roughness: 0.85 });
     const hairM = new THREE.MeshStandardMaterial({ color: 0xffffff, map: hairTexture(opt.hair || 0x241c14), roughness: 0.6 });
     const shirtM = opt.shirtTex
-      ? new THREE.MeshStandardMaterial({ map: opt.shirtTex, roughness: 0.82 })
+      ? new THREE.MeshStandardMaterial({ map: opt.shirtTex, roughness: opt.leatherJacket ? 0.42 : 0.82, metalness: opt.leatherJacket ? 0.14 : 0 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, map: clothTexture(shirt, variant), roughness: 0.82 });
     // bikini look: bare skin torso/legs/arms + a colourful two-piece
     const bikiniM = bikini ? mat(opt.bikiniColor || 0xff4f8a, { roughness: 0.75 }) : null;
@@ -3037,11 +3488,12 @@ carMusicDuck(on) {
     const pelvisMat = bikini ? bikiniM : pantsM;
     const shoulderMat = bikini ? skinM : shirtM;
     const armUpMat = bikini ? skinM : shirtM;
+    const armLoMat = opt.longSleeve ? armUpMat : skinM;
     const shoeM = mat(opt.shoe || 0x18171c, { roughness: 0.75 });
     const soleM = mat(0xe8e6e0, { roughness: 0.9 });
     const eyeM = mat(0x141416, { roughness: 0.35 });
     const irisCols = [0x5a3a1c, 0x2f5a7a, 0x3a6a3a, 0x6a4a2a];
-    const irisM = mat(irisCols[variant % irisCols.length], { roughness: 0.3 });
+    const irisM = mat(irisCols[Math.abs(variant) % irisCols.length], { roughness: 0.3 });
     const whiteM = mat(0xf5f2ea, { roughness: 0.4 });
     const detailM = mat(0x2a1c14, { roughness: 0.7 });
     const lipM = mat(0x9a4a3a, { roughness: 0.55 });
@@ -3067,6 +3519,17 @@ carMusicDuck(on) {
       const tie = M(new THREE.BoxGeometry(0.06, 0.22, 0.02), mat(opt.tieColor || 0x8a1a2a, { roughness: 0.5 }));
       tie.position.set(0, 1.3, 0.185);
       add(tie);
+    }
+    if (opt.leatherJacket) {
+      // GTA III popped black leather collar + open front lapels
+      const jCol = M(new THREE.BoxGeometry(0.32, 0.11, 0.23), mat(0x14161a, { roughness: 0.38, metalness: 0.18 }));
+      jCol.position.set(0, 1.56, -0.02); add(jCol);
+      const innerTee = M(new THREE.BoxGeometry(0.11, 0.44, 0.03), mat(0x282b30, { roughness: 0.9 }));
+      innerTee.position.set(0, 1.32, 0.195); add(innerTee);
+      for (const s of [-1, 1]) {
+        const lapel = M(new THREE.BoxGeometry(0.08, 0.46, 0.045), mat(0x14161a, { roughness: 0.4, metalness: 0.18 }));
+        lapel.position.set(s * 0.095, 1.32, 0.195); add(lapel);
+      }
     }
     pelvis.castShadow = true; torso.castShadow = true;
     let skirtMesh = null;
@@ -3162,8 +3625,8 @@ carMusicDuck(on) {
     // arms: shirt sleeve + bare forearm + hand (shoulder pivots keep the contract)
     const armR = new THREE.Group(); armR.position.set(-shoulderX, 1.47, 0);
     const armL = new THREE.Group(); armL.position.set(shoulderX, 1.47, 0);
-    const armRU = M(G_ARM_UP(), armUpMat), armRL = M(G_ARM_LO(), skinM), handR = M(G_HAND(), skinM);
-    const armLU = M(G_ARM_UP(), armUpMat), armLL = M(G_ARM_LO(), skinM), handL = M(G_HAND(), skinM);
+    const armRU = M(G_ARM_UP(), armUpMat), armRL = M(G_ARM_LO(), armLoMat), handR = M(G_HAND(), skinM);
+    const armLU = M(G_ARM_UP(), armUpMat), armLL = M(G_ARM_LO(), armLoMat), handL = M(G_HAND(), skinM);
     handR.position.set(0, -0.56, 0.02);
     handL.position.set(0, -0.56, 0.02);
     armR.add(armRU, armRL, handR);
@@ -3181,8 +3644,16 @@ carMusicDuck(on) {
     const shoeR = M(G_SHOE(), shoeM), soleR = M(G_SOLE(), soleM);
     shoeL.position.set(0, -0.75, 0.05);
     shoeR.position.set(0, -0.75, 0.05);
+    soleL.position.set(0, -0.75, 0.05);
+    soleR.position.set(0, -0.75, 0.05);
     legL.add(legLU, legLLo, shoeL, soleL);
     legR.add(legRU, legRLo, shoeR, soleR);
+    if (opt.cargo) {
+      // baggy side cargo thigh pockets (Claude GTA III pants)
+      const pkL = M(new THREE.BoxGeometry(0.055, 0.18, 0.14), pantsM); pkL.position.set(-0.095, -0.25, 0.01);
+      const pkR = M(new THREE.BoxGeometry(0.055, 0.18, 0.14), pantsM); pkR.position.set(0.095, -0.25, 0.01);
+      legL.add(pkL); legR.add(pkR);
+    }
     g.add(legL); g.add(legR);
     [legLU, legLLo, shoeL, soleL, legRU, legRLo, shoeR, soleR].forEach(m => { parts.push(m); });
     legLU.castShadow = true; legRU.castShadow = true;
@@ -3278,6 +3749,48 @@ carMusicDuck(on) {
   });
   const G_TIRE = () => sg('tire', () => { const g = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 16); g.rotateZ(Math.PI / 2); return g; });
   const G_RIMDISC = () => sg('rimdisc', () => new THREE.CircleGeometry(0.2, 10));
+
+  // GTA III Diablo Stallion glossy black + bright red/orange/yellow hot-rod flame paint texture
+  function flameCarTexture() {
+    if (_shirtTex.flameCar) return _shirtTex.flameCar;
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    const g2 = c.getContext('2d');
+    g2.fillStyle = '#121318';
+    g2.fillRect(0, 0, 256, 128);
+    // bright red outer flame tongues
+    const grd = g2.createLinearGradient(0, 0, 220, 0);
+    grd.addColorStop(0, '#fff268');
+    grd.addColorStop(0.32, '#ff8e1c');
+    grd.addColorStop(0.7, '#d91e18');
+    grd.addColorStop(1, '#7a0c0c');
+    g2.fillStyle = grd;
+    for (let i = 0; i < 6; i++) {
+      const y0 = i * 22 + 8;
+      g2.beginPath();
+      g2.moveTo(0, y0 - 11);
+      g2.quadraticCurveTo(95 + (i % 2) * 35, y0 - 18, 195 + (i % 3) * 20, y0);
+      g2.quadraticCurveTo(95 + (i % 2) * 35, y0 + 18, 0, y0 + 11);
+      g2.closePath();
+      g2.fill();
+    }
+    // hot yellow inner licks
+    g2.fillStyle = '#ffdf40';
+    for (let i = 0; i < 6; i++) {
+      const y0 = i * 22 + 8;
+      g2.beginPath();
+      g2.moveTo(0, y0 - 5);
+      g2.quadraticCurveTo(55, y0 - 8, 118 + (i % 2) * 18, y0);
+      g2.quadraticCurveTo(55, y0 + 8, 0, y0 + 5);
+      g2.closePath();
+      g2.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    _shirtTex.flameCar = tex;
+    return tex;
+  }
 
   function makeCar(opt) {
     const g = new THREE.Group();
@@ -3434,6 +3947,64 @@ carMusicDuck(on) {
       lb.position.set(0, 1.79, -0.25);
       g.userData.lightRed = lr; g.userData.lightBlue = lb;
     }
+    if (kind === 'flame') {
+      // GTA III DIABLO STALLION: black muscle car with hot-rod flames & exposed chrome V8 supercharger blower!
+      const flamePaint = new THREE.MeshStandardMaterial({ map: flameCarTexture(), roughness: 0.25, metalness: 0.65 });
+      hood.material = flamePaint;
+      for (const s of [-1, 1]) {
+        const fDecal = add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 1.85), flamePaint));
+        fDecal.position.set(s * 0.96, 0.72, 0.88);
+        // Dual chrome side/rear exhaust pipes
+        const pipe = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.55, 8), chrome));
+        pipe.rotation.x = Math.PI / 2;
+        pipe.position.set(s * 0.58, 0.38, -2.18);
+      }
+      // Exposed V8 Supercharger blower block + air scoop + twin crimson butterfly valves!
+      const blowerBase = add(new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.26, 0.64), chrome));
+      blowerBase.position.set(0, 1.08, 1.44);
+      const scoop = add(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.52), chrome));
+      scoop.position.set(0, 1.29, 1.48);
+      const intake = add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.06), darkM));
+      intake.position.set(0, 1.29, 1.75);
+      for (const vx of [-0.11, 0.11]) {
+        const valve = add(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 10), mat(0xd92626, { roughness: 0.3, metalness: 0.5 })));
+        valve.rotation.x = Math.PI / 2;
+        valve.position.set(vx, 1.29, 1.77);
+      }
+      // Muscle rear lip spoiler
+      const lip = add(new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.09, 0.26), darkM));
+      lip.position.set(0, 1.02, -2.02);
+    }
+    if (kind === 'van') {
+      // GTA III LIBERTY PANEL VAN (tall boxy dark purple/black cargo van!)
+      const vanBox = add(new THREE.Mesh(new THREE.BoxGeometry(1.86, 1.18, 3.15), paint()));
+      vanBox.position.set(0, 1.38, -0.58);
+      vanBox.castShadow = true;
+      // Tall van windshield + blunt nose cap
+      const vanFront = add(new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.58, 0.55), paint()));
+      vanFront.position.set(0, 1.1, 1.25);
+      windshield.position.set(0, 1.56, 1.15); windshield.rotation.x = -0.22;
+      roof.position.set(0, 1.97, -0.35); roof.scale.set(1.06, 1, 2.05);
+      rearGlass.visible = false;
+      // Rear double cargo doors seam + chrome door handles
+      const seam = add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 1.1, 0.04), darkM));
+      seam.position.set(0, 1.38, -2.16);
+      for (const hx of [-0.14, 0.14]) {
+        const hdl = add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.05), chrome));
+        hdl.position.set(hx, 1.34, -2.17);
+      }
+    }
+    if (kind === 'truck') {
+      // GTA III Box Delivery Truck (forward cab + corrugated cargo box)
+      const cargoM = mat(0xd8dce0, { roughness: 0.72, metalness: 0.2 });
+      const boxCargo = add(new THREE.Mesh(new THREE.BoxGeometry(2.04, 1.52, 2.85), cargoM));
+      boxCargo.position.set(0, 1.56, -0.78);
+      boxCargo.castShadow = true;
+      const cab = add(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.85, 1.15), paint()));
+      cab.position.set(0, 1.38, 1.28);
+      windshield.position.set(0, 1.5, 1.86); windshield.rotation.x = -0.14;
+      roof.visible = false; rearGlass.visible = false;
+    }
 
     // animated side doors (hinged at the front edge) — same contract as before
     const doorGeo = new THREE.BoxGeometry(0.05, 0.52, 1.15);
@@ -3509,14 +4080,14 @@ carMusicDuck(on) {
 
   /* ---------------- Player ---------------- */
   function createPlayer() {
-    // hero outfit per graphics style: modern = striped shirt + dark slacks,
+    // hero outfit per graphics style: modern = Claude (GTA III black leather jacket + olive camo cargo pants),
     // neon = Tommy cream tropical shirt, night = dark leather jacket (GTA NIGHT)
     const style = settings.style;
     const heroOpt = style === 'neon'
       ? { shirt: 0xf3efe2, pants: 0x2b3140, hair: 0x2a1c12, face: true, shoe: 0x1a181e, shirtTex: shirtTexture(0xf3efe2, 0x2fa8a0, 1) }
       : style === 'night'
-        ? { shirt: 0x2a2622, pants: 0x1c1f26, hair: 0x14100c, face: true, shoe: 0x101014, shirtTex: stripeTexture(0x2a2622, 0x8a2a2a, 1) }
-        : { shirt: 0xe8ecf0, pants: 0x2b3140, hair: 0x1f160d, face: true, shoe: 0x1a181e, shirtTex: stripeTexture(0xe8ecf0, 0x4a6f8f, 1) };
+        ? { shirt: 0x16181c, pants: 0x444f32, hair: 0x14100c, face: true, shoe: 0x141418, leatherJacket: true, longSleeve: true, camo: true, cargo: true, shirtTex: leatherJacketTexture() }
+        : { shirt: 0x16181c, pants: 0x4a5536, hair: 0x1c140e, face: true, shoe: 0x16161b, leatherJacket: true, longSleeve: true, camo: true, cargo: true, shirtTex: leatherJacketTexture() };
     const g = makeHuman(heroOpt);
     scene.add(g);
 
@@ -3587,6 +4158,23 @@ carMusicDuck(on) {
     bombFuse.position.set(0.05, 0.24, 0); bombFuse.rotation.z = 0.55;
     bomb.add(bombBody, bombCap, bombFuse);
     g.userData.bomb = handMount(bomb, 'wp-bomb');
+
+    // SNIPER RIFLE (GTA III bolt-action rifle with elevated telescopic scope & long barrel)
+    const sniper = new THREE.Group();
+    const snBody = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.12, 0.72), mat(0x23262c, { roughness: 0.45, metalness: 0.65 }));
+    const snBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.78, 8), mat(0x141619, { roughness: 0.35, metalness: 0.8 }));
+    snBarrel.rotation.x = Math.PI / 2; snBarrel.position.set(0, 0.03, 0.72);
+    const snStock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.44), mat(0x3a2a1e, { roughness: 0.78 }));
+    snStock.position.set(0, -0.03, -0.52);
+    const snScope = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.032, 0.44, 10), mat(0x16181c, { roughness: 0.35, metalness: 0.75 }));
+    snScope.rotation.x = Math.PI / 2; snScope.position.set(0, 0.135, 0.06);
+    const snLens = new THREE.Mesh(new THREE.CircleGeometry(0.034, 8), mat(0x46b8e8, { roughness: 0.1, metalness: 0.9 }));
+    snLens.position.set(0, 0.135, 0.285);
+    const snMount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, 0.22), mat(0x1c1e22));
+    snMount.position.set(0, 0.08, 0.06);
+    sniper.add(snBody, snBarrel, snStock, snScope, snLens, snMount);
+    g.userData.sniper = handMount(sniper, 'wp-sniper');
+
     g.userData.armR.add(g.userData.fist);        // default: bare fists on show
 
     const muzzle = new THREE.Group();
@@ -3595,7 +4183,8 @@ carMusicDuck(on) {
     return {
       group: g, pos: SPAWN.clone(), prevPos: SPAWN.clone(), vel: new THREE.Vector3(),
       hp: 100, maxHp: 100, armor: 0, maxArmor: 100, weapon: 0,
-      ammoStore: { 2: MAG_SIZE, 3: AK_MAG, 4: BOMB_START },   // per-weapon reserve
+      ammoStore: { 2: MAG_SIZE, 3: AK_MAG, 4: BOMB_START, 5: SNIPER_MAG },   // per-weapon reserve
+      cash: 500,
       shotsFired: 0, swimming: false, swimLevel: 0,
       wanted: 0, crimeTimer: 0, speed: 6.4, sprint: 1.65,
       inCar: null, muzzle,
@@ -3621,11 +4210,12 @@ carMusicDuck(on) {
     player.reloadT = 0;                      // switching cancels a reload
     player.bloom = 0;
     const u = player.group.userData, armR = u.armR;
-    [u.knife, u.gun, u.ak, u.bomb, u.fist].forEach(m => armR.remove(m));
+    [u.knife, u.gun, u.ak, u.bomb, u.sniper, u.fist].forEach(m => armR.remove(m));
     if (w === 1) armR.add(u.knife);          // 🔪 in the right hand
     else if (w === 2) armR.add(u.gun);       // pistol in the right hand
     else if (w === 3) armR.add(u.ak);        // rifle in the right hand
     else if (w === 4) armR.add(u.bomb);      // 💣 grenade in the right hand
+    else if (w === 5) armR.add(u.sniper);    // 🎯 sniper rifle in the right hand
     else armR.add(u.fist);                   // bare knuckles on show
     Sfx.click();
     updateWeaponHUD();                       // also refreshes the held-item icon
@@ -3670,18 +4260,23 @@ carMusicDuck(on) {
     if (isPolice) {
       opt = {
         shirt: 0x1f3a6f, pants: 0x15151c, skin: SKINS[(rng() * SKINS.length) | 0], hair: 0x140f0a,
-        hat: 'police', capColor: 0x142850, sunglasses: rng() < 0.5, badge: true,
+        hat: 'police', capColor: 0x142850, sunglasses: rng() < 0.5, badge: true, longSleeve: true,
         holster: true, belt: 0x0c0c10, shoe: 0x0d0d10, scale: 0.97 + rng() * 0.06
       };
     } else if (isEnemy) {
-      // street gang thug: dark hoodie/tee, beanie or cap, shades, a pistol on the hip
+      // GTA III Liberty City gangsters (Diablos leather jackets, Mafia suits & street thugs)
+      const gangRoll = rng();
       opt = {
-        shirt: [0x14161c, 0x1a1a22, 0x241c1a, 0x0e1014][(rng() * 4) | 0],
-        pants: [0x16181e, 0x1c1c24, 0x22201c][(rng() * 3) | 0],
+        shirt: gangRoll < 0.4 ? 0x181a20 : (gangRoll < 0.72 ? 0x26282e : 0x5c1f1f),
+        pants: [0x181a20, 0x24262e, 0x2d2b25][(rng() * 3) | 0],
         skin: SKINS[(rng() * SKINS.length) | 0], hair: 0x0c0a08,
         hat: rng() < 0.6 ? 'baseball' : undefined,
-        capColor: [0x101218, 0x2a1a12, 0x141a20][(rng() * 3) | 0],
-        sunglasses: rng() < 0.45,
+        capColor: [0x8f1e1e, 0x14161c, 0x2a1c14][(rng() * 3) | 0],
+        sunglasses: rng() < 0.55,
+        longSleeve: true,
+        leatherJacket: gangRoll < 0.4,
+        suit: gangRoll >= 0.4 && gangRoll < 0.72,
+        tieColor: 0x1a1c22,
         holster: true, belt: 0x0c0c10, shoe: 0x121216,
         scale: 0.95 + rng() * 0.1
       };
@@ -3762,6 +4357,18 @@ carMusicDuck(on) {
       }
     }
     const g = makeHuman(opt);
+    // GTA III overhead glowing blue inverted target triangle on armed gang enemies
+    let targetTri = null;
+    if (isEnemy) {
+      targetTri = new THREE.Mesh(
+        new THREE.ConeGeometry(0.18, 0.34, 3),
+        new THREE.MeshBasicMaterial({ color: 0x38b6ff, transparent: true, opacity: 0.92 })
+      );
+      targetTri.rotation.x = Math.PI;
+      targetTri.position.set(0, 2.42, 0);
+      g.add(targetTri);
+      g.userData.targetTri = targetTri;
+    }
     const start = isPolice ? randomRoadNode() : randomWalkablePoint();
     g.position.copy(start);
     scene.add(g);
@@ -3778,7 +4385,7 @@ carMusicDuck(on) {
       anim: 0, facing: 0, runSpeed: 5.2,
       mood: isPolice ? (rng() < 0.5 ? 'angry' : 'calm') : (isEnemy ? 'angry' : rollMood()),
       moodAnim: 0, bubbleT: 2 + rng() * 4, hideT: 0, bubble: null,
-      alertedT: 0
+      alertedT: 0, targetTri
     };
     g.userData.owner = npc;
     g.userData.parts.forEach(p => p.userData.owner = npc);
@@ -3931,7 +4538,8 @@ carMusicDuck(on) {
     g.position.copy(start);
     const car = {
       group: g, route, wpIndex: wp, pos: start.clone(), heading: 0, speed: opt.speed || 7.5,
-      isPolice: !!opt.isPolice, color: opt.color, maxSpeed: opt.speed || 7.5,
+      isPolice: !!opt.isPolice, isTaxi: !!opt.isTaxi, kind: opt.kind || 'sedan',
+      body: g.userData.body || null, color: opt.color, maxSpeed: opt.speed || 7.5,
       curSpeed: opt.speed || 7.5,
       laneOffset: ROAD / 4, honkT: 0, dead: false,      // right-hand lane keeps traffic tidy
       stolen: false, driverMesh: null,
@@ -4346,9 +4954,33 @@ carMusicDuck(on) {
     // and a heavy police PRESENCE on foot (24 beat cops)
     for (let i = 0; i < 24; i++) makeNPC('police');
     // busy traffic across all cities
-    const CAR_COLORS = [0xc23a2e, 0x2e6fc2, 0x2e8f4a, 0xc2a02e, 0x7a3ac2, 0xdfe3e6, 0x8a2a4a];
-    const CAR_KINDS = ['sedan', 'sedan', 'sedan', 'sport', 'suv', 'taxi'];
-    for (let i = 0; i < 12; i++) makeCarEntity({ color: CAR_COLORS[(rng() * CAR_COLORS.length) | 0], kind: CAR_KINDS[(rng() * CAR_KINDS.length) | 0] });
+    const CAR_COLORS = [0x8f2422, 0x244c7c, 0x2e5938, 0xb88f28, 0x261a36, 0x9aa2aa, 0x5c2432, 0x1b1e24];
+    const CAR_KINDS = ['sedan', 'sedan', 'sport', 'suv', 'taxi', 'van', 'truck'];
+    for (let i = 0; i < 12; i++) {
+      const colRoll = CAR_COLORS[(rng() * CAR_COLORS.length) | 0];
+      const kindRoll = CAR_KINDS[(rng() * CAR_KINDS.length) | 0];
+      if (i === 0) {
+        // Car #0: Iconic GTA III Diablo Flame Muscle Car parked right beside Eddie's Garage & Spawn!
+        const fc = makeCarEntity({ color: 0x14161c, kind: 'flame', speed: 12.2 });
+        if (eddieGarage) {
+          fc.pos.set(eddieGarage.carSpawnX, 0, eddieGarage.carSpawnZ);
+          fc.prevPos.copy(fc.pos);
+          fc.heading = 0.22; fc.prevHeading = 0.22;
+          fc.laneOffset = 0; fc.stolen = true; fc.curSpeed = 0;
+          fc.group.position.copy(fc.pos);
+          fc.group.rotation.y = fc.heading;
+        }
+      } else if (i === 1) {
+        // Car #1: Dark Purple/Black Panel Van cruising past Spawn on Avenue 4 (video carjack reference!)
+        const pv = makeCarEntity({ color: 0x261a36, kind: 'van', speed: 6.5 });
+        pv.pos.set(cx(4) + 1.8, 0, cz(4) + 14);
+        pv.prevPos.copy(pv.pos);
+        pv.heading = 0; pv.prevHeading = 0;
+        pv.group.position.copy(pv.pos);
+      } else {
+        makeCarEntity({ color: kindRoll === 'van' ? 0x261a36 : colRoll, kind: kindRoll });
+      }
+    }
     // police cruisers get a response rank used by the wanted-level escalation
     let beatIdx = 0;
     for (let i = 0; i < 8; i++) {
@@ -4369,6 +5001,11 @@ carMusicDuck(on) {
         for (let k = 0; k < 30 && !p; k++) {
           const cand = randomLocalPoint(turf, 10);
           if (!isInsideBuilding(cand.x, cand.z) && !isInsideWater(cand.x, cand.z)) p = cand;
+        }
+        // Turf #0 guards the Unfinished Concrete Construction Site right across from Spawn!
+        if (t === 0 && constructionSite && constructionSite.patrolPoints[i]) {
+          const pt = constructionSite.patrolPoints[i];
+          p = new THREE.Vector3(pt.x, 0, pt.z);
         }
         if (p) { n.pos.copy(p); n.group.position.copy(p); }
         n.home = n.pos.clone();
@@ -4483,7 +5120,8 @@ carMusicDuck(on) {
 
     const pv = player ? {
       hp: player.hp, armor: player.armor, wanted: player.wanted, weapon: player.weapon,
-      ammo2: player.ammoStore[2], ammo3: player.ammoStore[3], ammo4: player.ammoStore[4]
+      ammo2: player.ammoStore[2], ammo3: player.ammoStore[3], ammo4: player.ammoStore[4],
+      ammo5: player.ammoStore[5], cash: player.cash
     } : null;
     const oldPlayer = player;                       // keep the object identity: tests hold a reference
 
@@ -4531,11 +5169,14 @@ carMusicDuck(on) {
     if (pv) {
       player.hp = pv.hp; player.armor = pv.armor; player.wanted = pv.wanted;
       player.ammoStore[2] = pv.ammo2; player.ammoStore[3] = pv.ammo3; player.ammoStore[4] = pv.ammo4;
+      if (pv.ammo5 !== undefined) player.ammoStore[5] = pv.ammo5;
+      if (pv.cash !== undefined) player.cash = pv.cash;
       if (pv.weapon !== 0) setPlayerWeapon(pv.weapon);
     }
     camYaw = 0; camPitch = -0.17; camDist = CAM_DIST; camInit = false;
     snapCamera();
     updateHealthHUD(); updateWantedHUD(); updateWeaponHUD(); updateAmmoHUD();
+    updateCashHUD();
     updateShotsHUD(); updateReloadHUD(); updateVehicleHUD();
     startMission();                       // missions live in the new world too
     toast('Phong cách đồ họa: ' + STYLE_LABEL[style]);
@@ -4630,10 +5271,16 @@ carMusicDuck(on) {
     tracers.push({ mesh: m, life: 0.06, t: 0 });
   }
   function spawnMuzzle(pos) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffd66a }));
-    m.position.copy(pos);
-    scene.add(m);
-    tracers.push({ mesh: m, life: 0.05, t: 0 });
+    // GTA III bright golden-yellow starburst muzzle flash
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0xffe44d, transparent: true, opacity: 0.98 }));
+    core.position.copy(pos);
+    core.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
+    scene.add(core);
+    tracers.push({ mesh: core, life: 0.06, t: 0, grow: true });
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), new THREE.MeshBasicMaterial({ color: 0xff9d1c, transparent: true, opacity: 0.85 }));
+    glow.position.copy(pos);
+    scene.add(glow);
+    tracers.push({ mesh: glow, life: 0.05, t: 0 });
   }
 
   /* ---------------- Damage ---------------- */
@@ -4774,9 +5421,13 @@ carMusicDuck(on) {
     spawnSplat(npc.pos.clone());
     // mark meshes non-hittable
     npc.group.userData.parts.forEach(p => { const i = hittables.indexOf(p); if (i >= 0) hittables.splice(i, 1); });
+    if (npc.targetTri) npc.targetTri.visible = false;
     corpses.push(npc);
     // gang-hunt missions count the thugs the HERO puts down — a turf war
     // between the cops and the gang does not complete his contract for him
+    if (npc.type === 'enemy' && src !== 'police' && src !== 'gang') {
+      addCash(150, true, npc.pos);
+    }
     if (npc.type === 'enemy' && mission && mission.active && mission.type === 'kill' &&
         src !== 'police' && src !== 'gang') {
       mission.progress = Math.min(mission.need, mission.progress + 1);
@@ -4926,15 +5577,18 @@ carMusicDuck(on) {
     addCameraRecoil(w);
     Sfx[w.snd]();
     const a = aimInfo();
+    const scoped = isSniperScoped();
     if (player.inCar) {
       const c = player.inCar;
       const fx = Math.sin(c.heading), fz = Math.cos(c.heading);
       const rx = -Math.cos(c.heading), rz = Math.sin(c.heading);   // driver-side window (screen-right)
       _muzzleW.set(c.pos.x + rx * 0.55 + fx * 0.95, 1.35, c.pos.z + rz * 0.55 + fz * 0.95);
+    } else if (scoped) {
+      _muzzleW.copy(camera.position);
     } else {
       player.group.localToWorld(_muzzleW.copy(player.muzzle.position));
     }
-    spawnMuzzle(_muzzleW);
+    if (!scoped) spawnMuzzle(_muzzleW);
     ejectShell(_muzzleW, a.dir);
     pulseAmmo();
     updateAmmoHUD();
@@ -4945,20 +5599,24 @@ carMusicDuck(on) {
     // ground point under the crosshair — bullets strike cars/walls standing
     // between muzzle and target instead of sailing over them
     const dir = new THREE.Vector3();
-    const assist = findAssistTarget(
-      _muzzleW, a.dir, Math.min(w.range, ASSIST_RANGE),
-      aimHeld ? ASSIST_ANGLE_AIM : ASSIST_ANGLE,
-      aimHeld ? ASSIST_HEAD_AIM : ASSIST_HEAD_ANGLE
-    );
-    if (assist) dir.copy(assist).sub(_muzzleW).normalize();
-    else {
-      dir.copy(a.point).sub(_muzzleW);
-      if (dir.lengthSq() < 0.02) dir.copy(a.dir).setY(-0.03);
-      dir.normalize();
+    if (scoped) {
+      cameraForward(dir).normalize();
+    } else {
+      const assist = findAssistTarget(
+        _muzzleW, a.dir, Math.min(w.range, ASSIST_RANGE),
+        aimHeld ? ASSIST_ANGLE_AIM : ASSIST_ANGLE,
+        aimHeld ? ASSIST_HEAD_AIM : ASSIST_HEAD_ANGLE
+      );
+      if (assist) dir.copy(assist).sub(_muzzleW).normalize();
+      else {
+        dir.copy(a.point).sub(_muzzleW);
+        if (dir.lengthSq() < 0.02) dir.copy(a.dir).setY(-0.03);
+        dir.normalize();
+      }
     }
     // spread: aim/tighter when standing still and holding right-mouse;
     // spraying the AK blooms the cone until you let go
-    const spread = w.spread * (1 + player.bloom) * (aimHeld ? 0.5 : 1) * (player.isMoving ? 1.3 : 1);
+    const spread = w.spread * (1 + player.bloom) * (scoped ? 0.12 : (aimHeld ? 0.5 : 1)) * (player.isMoving ? 1.3 : 1);
     dir.x += (rng() - 0.5) * spread;
     dir.y += (rng() - 0.5) * spread * 0.6;
     dir.z += (rng() - 0.5) * spread;
@@ -6492,11 +7150,42 @@ carMusicDuck(on) {
       player.ammoStore[2] = MAG_SIZE;
       player.ammoStore[3] = AK_MAG;
       player.ammoStore[4] = BOMB_START;
+      player.ammoStore[5] = SNIPER_MAG;
       player.reloadT = 0;
       updateAmmoHUD(); updateReloadHUD(); updateShotsHUD();
-      toast('CHEAT — FULL ĐẠN + BOM MỌI VŨ KHÍ 🔫💣');
+      toast('CHEAT — FULL ĐẠN + BOM + SNIPER MỌI VŨ KHÍ 🔫💣🎯');
+    } else if (which === 'sniper') {
+      player.ammoStore[5] = SNIPER_MAG;
+      setPlayerWeapon(5);
+      toast('CHEAT — SÚNG NGẮM SNIPER ĐẦY ĐẠN (Giữ Chuột Phải để ngắm) 🎯');
+    } else if (which === 'flamecar') {
+      spawnFlameCarNearPlayer();
+      toast('CHEAT — TRIỆU HỒI DIABLO FLAME CAR 🔥🚗');
+    } else if (which === 'clearwanted') {
+      player.wanted = 0; player.crimeTimer = 0;
+      updateWantedHUD();
+      toast('CHEAT — ĐÃ XÓA TOÀN BỘ SAO TRUY NÃ ★');
+    } else if (which === 'cash') {
+      addCash(5000, true);
+      toast('CHEAT — +$5,000 TIỀN MẶT 💵');
     }
     Sfx.warn();
+  }
+
+  function spawnFlameCarNearPlayer() {
+    if (!player) return null;
+    const fx = Math.sin(player.facing || 0), fz = Math.cos(player.facing || 0);
+    const fc = makeCarEntity({ color: 0x14161c, kind: 'flame', speed: 12.2 });
+    fc.pos.set(player.pos.x + fx * 4.2, 0, player.pos.z + fz * 4.2);
+    clampToWorld(fc.pos);
+    fc.prevPos.copy(fc.pos);
+    fc.heading = (player.facing || 0) + Math.PI / 2;
+    fc.prevHeading = fc.heading;
+    fc.laneOffset = 0; fc.stolen = true; fc.curSpeed = 0;
+    if (fc.driverMesh) { fc.group.remove(fc.driverMesh); fc.driverMesh = null; }
+    fc.group.position.copy(fc.pos);
+    fc.group.rotation.y = fc.heading;
+    return fc;
   }
   function cheatType(key) {
     if (!player || player.dead || paused) return;
@@ -6509,6 +7198,10 @@ carMusicDuck(on) {
     if (buf.endsWith('health')) { cheatBuf.length = 0; applyCheat('health'); }
     else if (buf.endsWith('armor')) { cheatBuf.length = 0; applyCheat('armor'); }
     else if (buf.endsWith('reload')) { cheatBuf.length = 0; applyCheat('reload'); }
+    else if (buf.endsWith('sniper')) { cheatBuf.length = 0; applyCheat('sniper'); }
+    else if (buf.endsWith('flamecar')) { cheatBuf.length = 0; applyCheat('flamecar'); }
+    else if (buf.endsWith('clearwanted')) { cheatBuf.length = 0; applyCheat('clearwanted'); }
+    else if (buf.endsWith('cash')) { cheatBuf.length = 0; applyCheat('cash'); }
   }
 
   function onKey(e, down) {
@@ -6547,6 +7240,13 @@ carMusicDuck(on) {
     else if (code === 'Digit3' || code === 'Numpad3') setPlayerWeapon(2);
     else if (code === 'Digit4' || code === 'Numpad4') setPlayerWeapon(3);
     else if (code === 'Digit5' || code === 'Numpad5') setPlayerWeapon(4);
+    else if (code === 'Digit6' || code === 'Numpad6') setPlayerWeapon(5);
+    else if (code === 'KeyH') {
+      if (document.body && document.body.classList) {
+        const hid = document.body.classList.toggle('hud-hidden');
+        toast(hid ? 'Đã ẩn HUD (nhấn H để hiện lại)' : 'Đã hiện HUD');
+      }
+    }
     else if (code === 'Backquote') openCheatConsole();
     else if (code === 'KeyR') {
       const w = WEAPONS[player.weapon];
@@ -6667,7 +7367,12 @@ carMusicDuck(on) {
     window.addEventListener('contextmenu', e => e.preventDefault());
     window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; aimHeld = false; dragLook = false; });
     window.addEventListener('wheel', e => {
-      camDist = Math.max(CAM_MIN_DIST, Math.min(CAM_MAX_DIST, camDist + (e.deltaY || 0) * 0.0035));
+      if (isSniperScoped()) {
+        sniperFov = Math.max(8, Math.min(28, sniperFov + (e.deltaY || 0) * 0.015));
+        updateSniperScopeUI(true);
+      } else {
+        camDist = Math.max(CAM_MIN_DIST, Math.min(CAM_MAX_DIST, camDist + (e.deltaY || 0) * 0.0035));
+      }
       freeLookT = 0;
     }, { passive: false });
 
@@ -7060,13 +7765,40 @@ carMusicDuck(on) {
     const fwd = new THREE.Vector3(Math.sin(car.heading), 0, Math.cos(car.heading));
     // a shot-up engine revs lower: top speed falls away as the hull gives out
     const hullK = 1 - 0.45 * Math.min(1, (car.shot || 0) / CAR_HULL);
+    const topSpd = car.kind === 'flame' ? 16.5 : (car.kind === 'sport' ? 15.2 : (car.kind === 'van' || car.kind === 'truck' ? 11.2 : 13.4));
+    const handbrake = !!keys['Space'];
     let target = 0;
-    if (mi.fwd > 0) target = 13 * hullK;   // W = forward
+    if (mi.fwd > 0) target = topSpd * hullK;   // W = forward
     else if (mi.fwd < 0) target = -7 * hullK;   // S = reverse
-    if (mi.right !== 0) car.heading -= mi.right * dt * 1.6;   // A/D steer (D = screen-right)
+    if (handbrake) target *= 0.35;
+    const steerRate = (handbrake && Math.abs(car.curSpeed) > 3) ? 2.65 : 1.72;
+    if (mi.right !== 0) car.heading -= mi.right * dt * steerRate;   // A/D steer (D = screen-right)
     // eased throttle: the car has real weight instead of teleporting to speed
+    const prevSpd = car.curSpeed;
     car.curSpeed += (target - car.curSpeed) * Math.min(1, dt * 7);
     if (target === 0 && Math.abs(car.curSpeed) < 0.03) car.curSpeed = 0;
+    // GTA III suspension body roll (leans outward in corners) & acceleration squat / brake dive
+    const wantRoll = (mi.right !== 0 ? mi.right : 0) * Math.min(1, Math.abs(car.curSpeed) / 11) * (handbrake ? 0.14 : 0.085);
+    const wantPitch = Math.max(-0.07, Math.min(0.07, (prevSpd - car.curSpeed) * 0.12));
+    car.roll = (car.roll || 0) + (wantRoll - (car.roll || 0)) * Math.min(1, dt * 10);
+    car.pitch = (car.pitch || 0) + (wantPitch - (car.pitch || 0)) * Math.min(1, dt * 10);
+    // GTA III burnout & drift tire smoke puffs from rear wheels
+    car.tireSmokeT = (car.tireSmokeT || 0) - dt;
+    const peeling = (mi.fwd > 0 && car.curSpeed > 0.4 && car.curSpeed < 6.2) ||
+      (handbrake && Math.abs(car.curSpeed) > 3.5) ||
+      (Math.abs(mi.right) > 0 && Math.abs(car.curSpeed) > 8.5);
+    if (peeling && car.tireSmokeT <= 0) {
+      car.tireSmokeT = 0.065;
+      const rx = Math.cos(car.heading), rz = -Math.sin(car.heading);
+      for (const s of [-0.72, 0.72]) {
+        spawnSmoke(new THREE.Vector3(
+          car.pos.x - fwd.x * 1.38 + rx * s,
+          groundY(car.pos.x, car.pos.z) + 0.18,
+          car.pos.z - fwd.z * 1.38 + rz * s
+        ), 0.78);
+      }
+      if (handbrake && Math.abs(car.curSpeed) > 5 && aiRng() < 0.25) Sfx.screech();
+    }
 
     if (car.curSpeed !== 0) {
       const deckY = groundY(car.pos.x, car.pos.z);
@@ -7078,6 +7810,8 @@ carMusicDuck(on) {
     }
     car.group.position.copy(car.pos);
     car.group.rotation.y = car.heading;
+    car.group.rotation.z = car.roll || 0;
+    car.group.rotation.x = car.pitch || 0;
     car.group.userData.wheels.forEach(w => w.rotation.x += car.curSpeed * dt * 4);
 
     // running over people while driving
@@ -7107,6 +7841,15 @@ carMusicDuck(on) {
   let camDist = CAM_DIST;
   let camInit = false;
   let recoilPitch = 0, recoilYaw = 0;      // weapon kick, decaying back to zero
+  let sniperFov = 18;                      // first-person Sniper Scope FOV (zoomable 8°–28°)
+  function isSniperScoped() {
+    return !!(player && !player.dead && !player.inCar && !player.swimming && player.weapon === 5 && aimHeld);
+  }
+  function setSniperAim(on) {
+    aimHeld = !!on;
+    if (crosshair) crosshair.classList.toggle('aim', aimHeld);
+    updateSniperScopeUI(isSniperScoped());
+  }
   const camActual = new THREE.Vector3();
   const camLook = new THREE.Vector3();
   const _pivot = new THREE.Vector3();
@@ -7193,6 +7936,29 @@ carMusicDuck(on) {
     if (player && player.inCar && freeLookT > 0.9) {
       camYaw = angLerp(camYaw, player.inCar.heading, Math.min(1, dt * 2.4));
       camPitch += (-0.13 - camPitch) * Math.min(1, dt * 1.5);
+    }
+    const scoped = isSniperScoped();
+    updateSniperScopeUI(scoped);
+    if (scoped) {
+      if (player && player.group) player.group.visible = false;
+      cameraForward(_fwd);
+      const eyeY = player.group.position.y + (player.crawl ? 0.55 : (player.crouch ? 1.15 : 1.66));
+      camActual.set(player.group.position.x, eyeY, player.group.position.z);
+      camLook.copy(camActual).addScaledVector(_fwd, 60);
+      camera.position.copy(camActual);
+      camera.lookAt(camLook);
+      const targetFov = sniperFov;
+      if (Math.abs(camera.fov - targetFov) > 0.05) {
+        camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 18);
+        camera.updateProjectionMatrix();
+      }
+      camera.updateMatrixWorld();
+      return;
+    }
+    if (player && player.group && !player.inCar && !player.group.visible) player.group.visible = true;
+    if (camera && Math.abs(camera.fov - settings.fov) > 0.05) {
+      camera.fov += (settings.fov - camera.fov) * Math.min(1, dt * 12);
+      camera.updateProjectionMatrix();
     }
     desiredCameraPos(_desired);
     if (!camInit) { camActual.copy(_desired); camInit = true; }
@@ -7380,7 +8146,33 @@ carMusicDuck(on) {
   const timePhaseEl = document.getElementById('timePhase');
   const weatherLabel = document.getElementById('weatherLabel');
   const lightningEl = document.getElementById('lightning');
+  const sniperScopeEl = document.getElementById('sniperScope');
+  const sniperZoomTxt = document.getElementById('sniperZoomTxt');
+  const cashValEl = document.getElementById('cashVal');
   let msgTimer = null, flashT = 0;
+
+  function updateSniperScopeUI(scoped) {
+    if (sniperScopeEl) sniperScopeEl.classList.toggle('hidden', !scoped);
+    if (crosshair) crosshair.style.display = scoped ? 'none' : '';
+    if (scoped && sniperZoomTxt) {
+      const mag = (settings.fov / Math.max(6, sniperFov)).toFixed(1);
+      sniperZoomTxt.textContent = 'ZOOM ' + mag + '×';
+    }
+  }
+  function updateCashHUD() {
+    if (!cashValEl || !player) return;
+    const v = Math.max(0, Math.floor(player.cash || 0));
+    cashValEl.textContent = '$' + String(v).padStart(7, '0');
+  }
+  function addCash(amt, showFloat, worldPos) {
+    if (!player) return;
+    player.cash = Math.max(0, (player.cash || 0) + amt);
+    updateCashHUD();
+    if (showFloat && amt > 0) {
+      if (worldPos) floatTextWorld('+$' + amt, worldPos.x, worldPos.y + 2.0, worldPos.z, '#72e88a');
+      else floatText('+$' + amt, W / 2 + 18, H / 2 - 64, '#72e88a');
+    }
+  }
 
   function buildStars() {
     wantedBox.innerHTML = '';
@@ -7819,9 +8611,10 @@ carMusicDuck(on) {
     clearMissionMarkers();
     const roll = rng();
     let reward;
-    if (roll < 0.34) { player.ammoStore[2] += 30; player.ammoStore[3] += 60; reward = '+30 ĐẠN SÚNG · +60 ĐẠN AK'; }
-    else if (roll < 0.67) { player.armor = Math.min(player.maxArmor, player.armor + 25); reward = '+25 GIÁP'; }
-    else { player.hp = Math.min(player.maxHp, player.hp + 30); reward = '+30 MÁU'; }
+    if (roll < 0.34) { player.ammoStore[2] += 30; player.ammoStore[3] += 60; player.ammoStore[5] += 10; reward = '+$1,500 · +ĐẠN MỌI SÚNG'; }
+    else if (roll < 0.67) { player.armor = Math.min(player.maxArmor, player.armor + 25); reward = '+$1,500 · +25 GIÁP'; }
+    else { player.hp = Math.min(player.maxHp, player.hp + 30); reward = '+$1,500 · +30 MÁU'; }
+    addCash(1500, true);
     updateHealthHUD(); updateAmmoHUD();
     toast('✅ HOÀN THÀNH NHIỆM VỤ: ' + mission.title + ' — ' + reward);
     Sfx.warn();
@@ -8009,6 +8802,8 @@ carMusicDuck(on) {
         const rz = _ipos.z - Math.sin(ih) * c.laneOffset;
         c.group.position.set(rx, groundY(rx, rz), rz);   // ride the bridge ramps visually
         c.group.rotation.y = ih;
+        c.group.rotation.z = c.roll || 0;
+        c.group.rotation.x = c.pitch || 0;
         c.group.userData.wheels.forEach(w => w.rotation.x += c.curSpeed * dt * 4);
         if (c.group.userData.lightRed) {
           const t = performance.now() / 160;
@@ -8021,11 +8816,20 @@ carMusicDuck(on) {
     });
 
     // walking characters follow the bridge decks / ramps too (+ gentle walk bob)
+    const tSec = performance.now() / 1000;
     NPCs.forEach(n => {
       if (!n.dead && !n.swim) n.group.position.y = groundY(n.pos.x, n.pos.z) + (n.bob || 0);
+      if (n.targetTri) {
+        n.targetTri.visible = !n.dead;
+        if (!n.dead) {
+          n.targetTri.rotation.y += dt * 2.8;
+          n.targetTri.position.y = 2.42 + Math.sin(tSec * 4.5 + n.pos.x) * 0.08;
+        }
+      }
     });
 
     updateFX(dt);
+    updateGTA3World(dt, tSec);
     updateBarFX(dt);
     updateInteriorBars(dt);
     updateCamera(dt);
@@ -8142,15 +8946,19 @@ carMusicDuck(on) {
   function runCheatCommand(raw) {
     if (!cheatOpen) return;
     const cmd = String(raw || '').trim().toLowerCase();
-    const table = { health: 'HỒI ĐẦY MÁU ❤', armor: 'ĐẦY GIÁP 🛡', reload: 'FULL ĐẠN + BOM 🔫💣' };
+    const table = {
+      health: 'HỒI ĐẦY MÁU ❤', armor: 'ĐẦY GIÁP 🛡', reload: 'FULL ĐẠN + BOM + SNIPER 🔫💣🎯',
+      sniper: 'TRANG BỊ SNIPER RIFLE 🎯', flamecar: 'TRIỆU HỒI DIABLO FLAME CAR 🔥🚗',
+      clearwanted: 'XÓA SẠCH SAO TRUY NÃ ★', cash: '+$5,000 TIỀN MẶT 💵'
+    };
     if (Object.prototype.hasOwnProperty.call(table, cmd)) {
       applyCheat(cmd);
       if (cheatOut) cheatOut.textContent = '✔ ' + cmd + ' — ' + table[cmd];
       if (cheatInput) cheatInput.value = '';
     } else if (cmd === 'help') {
-      if (cheatOut) cheatOut.textContent = 'CÁC LỆNH: health · armor · reload';
+      if (cheatOut) cheatOut.textContent = 'CÁC LỆNH: health · armor · reload · sniper · flamecar · clearwanted · cash';
     } else if (cmd) {
-      if (cheatOut) cheatOut.textContent = '✖ LỆNH KHÔNG HỢP LỆ: "' + cmd + '" — dùng health / armor / reload';
+      if (cheatOut) cheatOut.textContent = '✖ LỆNH KHÔNG HỢP LỆ: "' + cmd + '" — gõ help để xem danh sách';
       Sfx.warn();
     }
     if (cheatInput && cheatInput.focus) cheatInput.focus();
@@ -8266,7 +9074,8 @@ carMusicDuck(on) {
     player.group.position.copy(player.pos);
     player.group.rotation.y = 0;
     // open the world after dark — the reference "Open World GTA Style" night look
-    setGameTime((21.2 + Math.random() * 1.6) * 3600);
+    // Open Liberty City (GTA III) in classic overcast afternoon (15:10); GTA NIGHT opens at night
+    setGameTime(settings.style === 'night' ? (21.2 + Math.random() * 1.6) * 3600 : 15.18 * 3600);
     // camera parked behind the hero, looking up the street (+z)
     camYaw = 0; camPitch = -0.17; camDist = CAM_DIST; camInit = false;
     recoilPitch = 0; recoilYaw = 0;
@@ -8280,6 +9089,8 @@ carMusicDuck(on) {
     updateAmmoHUD();
     updateShotsHUD();
     updateVehicleHUD();
+    updateCashHUD();
+    updateSniperScopeUI(false);
     mouse.down = false; aimHeld = false;
     paused = false;
     hideOverlay(startOverlay);
@@ -8288,7 +9099,7 @@ carMusicDuck(on) {
     // first mission kicks in right away (M = mission info)
     missionsDone = 0; mission = null; missionPanelOpen = false;
     startMission();
-    toast('Chào mừng đến VICE CITY! Ấn M để xem NHIỆM VỤ, ESC để mở MENU.');
+    toast("LIBERTY STREET III — Phím 6: Sniper (Giữ Chuột Phải ngắm) · SPACE lái xe: Drift · Vào vòng xanh Gara Eddie: Pay 'n' Spray!");
     tryPointerLock();
     animate();
   }
@@ -8350,6 +9161,12 @@ carMusicDuck(on) {
     applyWorldStyle, isVox, isNeon,
     makeNPC, makeHuman, makeCarEntity,
     setWeather,
+    get eddieGarage() { return eddieGarage; },
+    get constructionSite() { return constructionSite; },
+    get elTrain() { return elTrain; },
+    isSniperScoped, setSniperAim,
+    get sniperFov() { return sniperFov; },
+    addCash, spawnFlameCarNearPlayer,
     // mission + mobility hooks (Open World GTA Style update)
     get mission() { return mission; },
     get missionsDone() { return missionsDone; },
