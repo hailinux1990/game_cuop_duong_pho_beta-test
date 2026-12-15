@@ -120,6 +120,13 @@ impl App {
 
         // Dynamic entities, culled around the camera.
         self.game.build_dynamic(&mut self.dm, cam_pos, 165.0);
+        let near_cars = self.game.cars.iter().filter(|c| c.pos.dist_xz(cam_pos) < 165.0).count();
+        let near_drivers = self
+            .game
+            .cars
+            .iter()
+            .filter(|c| c.pos.dist_xz(cam_pos) < 165.0 && c.driver_look.is_some() && c.role != crate::game::entities::CarRole::Player)
+            .count();
 
         // HUD.
         self.hud_mesh.verts.clear();
@@ -164,6 +171,11 @@ impl App {
                 self.radar_mesh.tri_count(),
                 self.dm.solid.vertex_count(),
                 self.dm.glow.vertex_count()
+            );
+            eprintln!(
+                "near cars {} (with visible driver {})",
+                near_cars,
+                near_drivers
             );
             if let Some(v) = self.hud_mesh.verts.last() {
                 eprintln!("last hud vertex color = {:?} pos = {:?}", v.color, v.pos);

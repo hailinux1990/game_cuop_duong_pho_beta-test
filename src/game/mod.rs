@@ -243,6 +243,7 @@ impl Game {
                 think_t: self.rng.range(0.0, 4.0),
                 aim: 0.0,
                 hurt_t: 0.0,
+                target_npc: None,
             });
         }
 
@@ -270,6 +271,7 @@ impl Game {
                 think_t: self.rng.range(0.0, 3.0),
                 aim: 0.0,
                 hurt_t: 0.0,
+                target_npc: None,
             });
         }
 
@@ -301,6 +303,7 @@ impl Game {
                 think_t: self.rng.range(0.0, 3.0),
                 aim: 0.0,
                 hurt_t: 0.0,
+                target_npc: None,
             });
         }
 
@@ -333,6 +336,8 @@ impl Game {
                 dead: false,
                 dead_t: 0.0,
                 odo: 0.0,
+                driver_look: Some(random_look(&mut self.rng)),
+                deployed: 0,
             });
         }
 
@@ -373,6 +378,8 @@ impl Game {
                 dead: false,
                 dead_t: 0.0,
                 odo: 0.0,
+                driver_look: Some(random_look(&mut self.rng)),
+                deployed: 0,
             });
         }
     }
@@ -622,6 +629,36 @@ impl Game {
             }
         }
         self.cars[i].role = CarRole::Player;
+        // The driver bails out beside the door and runs for it.
+        if self.cars[i].driver_look.take().is_some() {
+            let cpos = self.cars[i].pos;
+            let f = self.cars[i].forward();
+            let side = Vec3::new(f.z, 0.0, -f.x) * (self.cars[i].half_width() + 1.1);
+            let spawn = cpos + side;
+            let goal = self.world.random_land_point(&mut self.rng, spawn, 30.0);
+            let look = random_look(&mut self.rng);
+            self.npcs.push(Npc {
+                pos: spawn,
+                vel: Vec3::ZERO,
+                yaw: self.cars[i].yaw,
+                kind: NpcKind::Ped,
+                look,
+                health: 40.0,
+                state: NpcState::Flee,
+                goal,
+                walk_phase: 0.0,
+                walk_amt: 1.0,
+                fire_cd: 0.0,
+                dead: false,
+                dead_t: 0.0,
+                gang: 0,
+                on_ground: true,
+                think_t: 0.0,
+                aim: 0.0,
+                hurt_t: 0.0,
+                target_npc: None,
+            });
+        }
         self.player.car = Some(i);
     }
 
@@ -1044,6 +1081,7 @@ impl Game {
         }
         let pos = self.cars[idx].pos;
         self.sounds.push(Sound::Explosion);
+        self.cars[idx].driver_look = None;
         self.cars[idx].dead = true;
         self.cars[idx].health = 0.0;
         self.cars[idx].dead_t = 0.0;
@@ -1263,6 +1301,39 @@ impl Game {
             }
             self.cars[i] = car;
 
+            // A patrol car that has pulled up drops its officers out to fight.
+            if role == CarRole::Police && wanted >= 1.0 && self.cars[i].deployed < 2 {
+                let d = self.cars[i].pos.dist_xz(player_pos);
+                if d < 44.0 && self.cars[i].speed.abs() < 6.0 && self.rng.chance(dt * 1.6) {
+                    let f = self.cars[i].forward();
+                    let side = Vec3::new(f.z, 0.0, -f.x) * (self.cars[i].half_width() + 1.1);
+                    let at = self.cars[i].pos + side;
+                    let (rx, rz) = self.world.resolve_circle(at.x, at.z, 0.34);
+                    self.npcs.push(Npc {
+                        pos: Vec3::new(rx, 0.0, rz),
+                        vel: Vec3::ZERO,
+                        yaw: self.cars[i].yaw,
+                        kind: NpcKind::Cop,
+                        look: cop_look(),
+                        health: 70.0,
+                        state: NpcState::Chase,
+                        goal: player_pos,
+                        walk_phase: 0.0,
+                        walk_amt: 1.0,
+                        fire_cd: self.rng.range(0.4, 1.0),
+                        dead: false,
+                        dead_t: 0.0,
+                        gang: 0,
+                        on_ground: true,
+                        think_t: 0.0,
+                        aim: 0.0,
+                        hurt_t: 0.0,
+                        target_npc: None,
+                    });
+                    self.cars[i].deployed += 1;
+                }
+            }
+
             if !chase && self.cars[i].pos.dist_xz(Vec3::new(target.x, 0.0, target.z)) < 5.5 {
                 let came_from = self.cars[i].from_node;
                 let options: Vec<(u32, u8)> = self.world.neighbours[to]
@@ -1347,6 +1418,8 @@ impl Game {
             dead: false,
             dead_t: 0.0,
             odo: 0.0,
+            driver_look: Some(if spec.kind.is_emergency() { cop_look() } else { random_look(&mut self.rng) }),
+            deployed: 0,
         });
     }
 
@@ -1375,6 +1448,31 @@ impl Game {
         let wanted = self.wanted;
         let player_dead = self.player.dead;
 
+        // Snapshot of the living so the state machine can look around without
+        // borrowing `npcs` twice.
+        let live: Vec<(u32, NpcKind, Vec3)> = self
+            .npcs
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| !n.dead)
+            .map(|(i, n)| (i as u32, n.kind, n.pos))
+            .collect();
+        let nearest_of = |from: Vec3, want: NpcKind, skip: usize, range: f32| -> Option<u32> {
+            let mut best = None;
+            let mut bd = range * range;
+            for &(i, k, p) in &live {
+                if i as usize == skip || k != want {
+                    continue;
+                }
+                let d = (p.x - from.x).powi(2) + (p.z - from.z).powi(2);
+                if d < bd {
+                    bd = d;
+                    best = Some(i);
+                }
+            }
+            best
+        };
+
         for i in 0..self.npcs.len() {
             if self.npcs[i].dead {
                 self.npcs[i].dead_t += dt;
@@ -1385,10 +1483,24 @@ impl Game {
             self.npcs[i].fire_cd = (self.npcs[i].fire_cd - dt).max(0.0);
 
             let kind = self.npcs[i].kind;
-            let to_player = self.npcs[i].pos.dist_xz(player_pos);
+            let pos = self.npcs[i].pos;
+            let to_player = pos.dist_xz(player_pos);
+
+            // ---- gang crews go hostile the moment the hero walks onto their
+            // block (14 m), exactly like the original thugs. ----------------
+            if kind == NpcKind::Gang {
+                if !player_dead && to_player < 14.0 && self.npcs[i].state != NpcState::Brawl {
+                    self.npcs[i].state = NpcState::Chase;
+                    self.npcs[i].target_npc = None;
+                }
+                if self.npcs[i].state == NpcState::Chase && (to_player > 50.0 || player_dead) {
+                    self.npcs[i].state = NpcState::Patrol;
+                    self.npcs[i].target_npc = None;
+                }
+            }
 
             if self.npcs[i].think_t <= 0.0 {
-                self.npcs[i].think_t = self.rng.range(0.8, 2.4);
+                self.npcs[i].think_t = self.rng.range(0.5, 1.4);
                 match kind {
                     NpcKind::Ped => {
                         if wanted >= 1.0 && to_player < 26.0 {
@@ -1399,21 +1511,61 @@ impl Game {
                     }
                     NpcKind::Cop => {
                         if wanted >= 1.0 && to_player < 60.0 && !player_dead {
+                            // On duty: hunt the hero.
                             self.npcs[i].state = NpcState::Chase;
-                        } else if wanted < 1.0 && self.npcs[i].state == NpcState::Chase {
-                            self.npcs[i].state = NpcState::Patrol;
+                            self.npcs[i].target_npc = None;
+                        } else if self.npcs[i].state != NpcState::Chase {
+                            // Off duty: keep the beat, and take on armed thugs.
+                            let g = nearest_of(pos, NpcKind::Gang, i, 18.0);
+                            self.npcs[i].target_npc = g;
+                            if g.is_some() {
+                                self.npcs[i].state = NpcState::Brawl;
+                            } else if self.npcs[i].state == NpcState::Brawl {
+                                self.npcs[i].state = NpcState::Patrol;
+                            }
                         }
                     }
                     NpcKind::Gang => {
-                        if wanted >= 1.0 && to_player < 34.0 && !player_dead {
-                            self.npcs[i].state = NpcState::Chase;
+                        if self.npcs[i].state == NpcState::Patrol {
+                            // Defend the turf against the police beat.
+                            let c = nearest_of(pos, NpcKind::Cop, i, 18.0);
+                            self.npcs[i].target_npc = c;
+                            if c.is_some() {
+                                self.npcs[i].state = NpcState::Brawl;
+                            }
+                        } else if self.npcs[i].state == NpcState::Brawl {
+                            // Lost the fight? Back to the street.
+                            let still = self.npcs[i]
+                                .target_npc
+                                .and_then(|t| self.npcs.get(t as usize))
+                                .map(|n| !n.dead && n.pos.dist_xz(pos) < 22.0)
+                                .unwrap_or(false);
+                            if !still {
+                                self.npcs[i].target_npc = None;
+                                self.npcs[i].state = NpcState::Patrol;
+                            }
                         }
                     }
                 }
             }
 
             let state = self.npcs[i].state;
-            let pos = self.npcs[i].pos;
+
+            // Who are we fighting, if anyone?
+            let target: Option<(Vec3, Option<usize>)> = if state == NpcState::Brawl {
+                self.npcs[i]
+                    .target_npc
+                    .map(|t| t as usize)
+                    .filter(|&t| self.npcs.get(t).map(|n| !n.dead).unwrap_or(false))
+                    .map(|t| (self.npcs[t].pos, Some(t)))
+            } else if matches!(state, NpcState::Chase | NpcState::Shoot) && !player_dead {
+                Some((player_pos, None))
+            } else {
+                None
+            };
+            let target_pos = target.map(|(p, _)| p);
+
+            // Pick a destination.
             match state {
                 NpcState::Wander | NpcState::Patrol => {
                     if pos.dist_xz(self.npcs[i].goal) < 3.0 || self.rng.chance(0.0015) {
@@ -1434,15 +1586,21 @@ impl Game {
                         }
                     }
                 }
-                NpcState::Chase | NpcState::Shoot => {
-                    self.npcs[i].goal = player_pos;
+                NpcState::Chase | NpcState::Shoot | NpcState::Brawl => {
+                    if let Some(t) = target_pos {
+                        self.npcs[i].goal = t;
+                    }
                 }
             }
 
             let goal = self.npcs[i].goal;
+            let dist_target = target_pos.map(|t| pos.dist_xz(t)).unwrap_or(f32::INFINITY);
+            // Close the distance, then stand and shoot from 9 m out.
             let speed = match state {
                 NpcState::Flee => 5.6,
-                NpcState::Chase => 4.9,
+                NpcState::Chase => if dist_target > 9.0 { 4.9 } else { 0.0 },
+                NpcState::Shoot => 0.0,
+                NpcState::Brawl => if dist_target > 9.0 { 4.3 } else { 0.0 },
                 NpcState::Patrol => 1.5,
                 _ => 1.35,
             };
@@ -1459,8 +1617,8 @@ impl Game {
             self.npcs[i].walk_phase += moving * dt * 2.3;
             self.npcs[i].walk_amt = move_toward(self.npcs[i].walk_amt, clamp(moving / 3.0, 0.0, 1.0), 5.0 * dt);
 
-            let want_yaw = if matches!(state, NpcState::Chase | NpcState::Shoot) {
-                bearing_from(p, player_pos)
+            let want_yaw = if let Some(t) = target_pos {
+                bearing_from(p, t)
             } else if moving > 0.3 {
                 v.x.atan2(v.z)
             } else {
@@ -1468,21 +1626,29 @@ impl Game {
             };
             self.npcs[i].yaw = approach_angle(self.npcs[i].yaw, want_yaw, 7.0 * dt);
 
+            // ---- shooting -------------------------------------------------
             let armed = matches!(kind, NpcKind::Cop | NpcKind::Gang);
-            let in_range = to_player < 30.0;
-            let facing = angle_delta(self.npcs[i].yaw, bearing_from(p, player_pos)).abs() < 0.6;
-            let fighting = armed && matches!(state, NpcState::Chase | NpcState::Shoot) && in_range && !player_dead;
+            let in_range = dist_target < 30.0;
+            let facing = target_pos
+                .map(|t| angle_delta(self.npcs[i].yaw, bearing_from(p, t)).abs() < 0.6)
+                .unwrap_or(false);
+            let fighting = armed && target_pos.is_some() && in_range && facing;
             self.npcs[i].aim = move_toward(self.npcs[i].aim, if fighting { 1.0 } else { 0.0 }, 6.0 * dt);
 
             if fighting {
-                if to_player < 9.0 {
+                if state != NpcState::Brawl && dist_target < 9.0 {
                     self.npcs[i].state = NpcState::Shoot;
                 }
-                if self.npcs[i].fire_cd <= 0.0 && facing {
-                    self.npcs[i].fire_cd = self.rng.range(0.5, 1.1);
-                    self.npc_shoot(i);
+                if self.npcs[i].fire_cd <= 0.0 {
+                    self.npcs[i].fire_cd = match (kind, state == NpcState::Brawl) {
+                        (NpcKind::Cop, false) => self.rng.range(1.1, 1.9),
+                        (NpcKind::Gang, false) => self.rng.range(1.4, 2.6),
+                        _ => self.rng.range(1.6, 2.6),
+                    };
+                    let at = target.and_then(|(_, t)| t);
+                    self.npc_shoot(i, target_pos.unwrap_or(player_pos), at);
                 }
-            } else if state == NpcState::Shoot && !fighting {
+            } else if state == NpcState::Shoot {
                 self.npcs[i].state = NpcState::Chase;
             }
         }
@@ -1493,16 +1659,29 @@ impl Game {
         }
     }
 
-    fn npc_shoot(&mut self, idx: usize) {
+    /// Fire one round. `target_npc` is `None` when shooting at the player.
+    fn npc_shoot(&mut self, idx: usize, target_pos: Vec3, target_npc: Option<usize>) {
         let from = self.npcs[idx].eye();
-        let target_pos = if let Some(ci) = self.player.car {
-            self.cars[ci].pos + Vec3::new(0.0, 0.8, 0.0)
-        } else {
-            self.player.pos + Vec3::new(0.0, 1.0, 0.0)
-        };
-        let dir = (target_pos - from).norm_or(Vec3::from_yaw(self.npcs[idx].yaw));
-        let muzzle = from + dir * 0.6;
+        let kind = self.npcs[idx].kind;
+        let at_player = target_npc.is_none();
 
+        let aim_at = if at_player {
+            match self.player.car {
+                Some(ci) => self.cars[ci].pos + Vec3::new(0.0, 0.8, 0.0),
+                None => target_pos + Vec3::new(0.0, 1.0, 0.0),
+            }
+        } else {
+            target_pos + Vec3::new(0.0, 1.0, 0.0)
+        };
+
+        let dir = (aim_at - from).norm_or(Vec3::from_yaw(self.npcs[idx].yaw));
+        let muzzle = from + dir * 0.6;
+        let tracer = match kind {
+            NpcKind::Cop => [1.0, 0.69, 0.62],
+            _ => [1.0, 0.48, 0.35],
+        };
+
+        self.sounds.push(Sound::Gunshot);
         self.fx.push(Fx {
             kind: FxKind::Spark,
             pos: muzzle,
@@ -1519,19 +1698,34 @@ impl Game {
             life: 0.0001,
             damage: 7.0,
             from_player: false,
-            color: [1.0, 0.8, 0.45],
+            color: tracer,
             tracer_from: muzzle,
             tracer_life: 0.06,
         });
 
-        let dist = from.dist_xz(target_pos);
-        let hit_chance = clamp(0.72 - dist * 0.012, 0.12, 0.72);
-        if self.rng.chance(hit_chance) {
-            if let Some(ci) = self.player.car {
-                self.damage_car(ci, 3.0, false);
-            } else {
-                let dmg = self.rng.range(4.0, 9.0);
-                self.hurt_player(dmg);
+        let dist = from.dist_xz(aim_at);
+        if at_player {
+            let hit_chance = match kind {
+                NpcKind::Cop => clamp(1.0 - dist / 30.0, 0.25, 0.95),
+                _ => clamp(1.0 - dist / 22.0, 0.18, 0.9),
+            };
+            if self.rng.chance(hit_chance) {
+                if let Some(ci) = self.player.car {
+                    // Steel takes the round: the bodywork pays, not the hero.
+                    self.damage_car(ci, 3.0, false);
+                } else {
+                    let dmg = match kind {
+                        NpcKind::Cop => self.rng.range(7.0, 13.0),
+                        _ => self.rng.range(4.0, 9.0),
+                    };
+                    self.hurt_player(dmg);
+                }
+            }
+        } else if let Some(t) = target_npc {
+            let hit_chance = clamp(1.0 - dist / 26.0, 0.2, 0.85);
+            if self.rng.chance(hit_chance) {
+                let dmg = self.rng.range(6.0, 14.0);
+                self.damage_npc(t, dmg, false, from);
             }
         }
     }
@@ -1559,6 +1753,7 @@ impl Game {
             think_t: 0.0,
             aim: 0.0,
             hurt_t: 0.0,
+            target_npc: None,
         });
     }
 
@@ -1698,6 +1893,7 @@ impl Game {
                     think_t: 0.0,
                     aim: 0.0,
                     hurt_t: 0.0,
+                    target_npc: None,
                 });
             }
         }
@@ -1872,6 +2068,7 @@ impl Game {
                 think_t: 0.0,
                 aim: 0.0,
                 hurt_t: 0.0,
+                target_npc: None,
             });
             have += 1;
         }
@@ -1890,6 +2087,12 @@ impl Game {
             }
             let pose = c.pose();
             crate::prefab::emit_car(dm, &c.spec, &pose);
+            // The AI driver stays visible through the glass.
+            if c.role != CarRole::Player {
+                if let Some(look) = &c.driver_look {
+                    crate::prefab::emit_driver(dm, look, c.pos, c.yaw, c.spec.kind.height());
+                }
+            }
         }
 
         if self.player.car.is_none() {
@@ -2090,8 +2293,109 @@ mod tests {
     fn dynamic_geometry_is_produced() {
         let g = Game::new(55);
         let mut dm = DynMesh::new();
-        g.build_dynamic(&mut dm, g.player.pos, 120.0);
+        // Wide cull radius: this checks geometry is emitted, not luck of the draw.
+        g.build_dynamic(&mut dm, g.player.pos, 2000.0);
         assert!(dm.solid.vertex_count() > 500, "no dynamic geometry: {}", dm.solid.vertex_count());
         assert!(!dm.glow.is_empty(), "no glow geometry");
+    }
+
+    #[test]
+    fn every_ai_car_has_a_visible_driver() {
+        let g = Game::new(55);
+        let with_driver = g.cars.iter().filter(|c| c.driver_look.is_some()).count();
+        assert!(with_driver >= 20, "only {with_driver} cars have a driver");
+        // And the driver actually reaches the vertex buffer.
+        let mut dm = DynMesh::new();
+        g.build_dynamic(&mut dm, g.player.pos, 2000.0);
+        let npcs = g.npcs.iter().filter(|n| !n.dead).count();
+        let peds_in_mesh = dm.solid.vertex_count() / 180;
+        assert!(peds_in_mesh > npcs, "drivers missing from the mesh: {peds_in_mesh} vs {npcs}");
+    }
+
+    #[test]
+    fn gang_crews_go_hostile_on_their_own_block() {
+        let mut g = Game::new(909);
+        g.wanted = 0.0;
+        // Drop the hero right in front of the nearest gang member.
+        let idx = g.npcs.iter().position(|n| n.kind == NpcKind::Gang).expect("no gang members");
+        let at = g.npcs[idx].pos;
+        g.player.pos = Vec3::new(at.x + 6.0, 0.0, at.z);
+        for _ in 0..120 {
+            g.update(1.0 / 60.0, &InputState::default());
+        }
+        let idx = g.npcs.iter().position(|n| n.kind == NpcKind::Gang && !n.dead).unwrap();
+        assert!(
+            matches!(g.npcs[idx].state, NpcState::Chase | NpcState::Shoot | NpcState::Brawl),
+            "gang member ignored the hero: {:?}",
+            g.npcs[idx].state
+        );
+        assert_eq!(g.wanted, 0.0, "this must not depend on the wanted level");
+    }
+
+    #[test]
+    fn gangs_and_cops_trade_shots() {
+        let mut g = Game::new(4242);
+        g.wanted = 0.0;
+        // Put one gang member and one officer face to face.
+        let gi = g.npcs.iter().position(|n| n.kind == NpcKind::Gang).unwrap();
+        let ci = g.npcs.iter().rposition(|n| n.kind == NpcKind::Cop).unwrap();
+        let spot = g.npcs[gi].pos;
+        g.npcs[ci].pos = Vec3::new(spot.x + 5.0, 0.0, spot.z);
+        g.player.pos = Vec3::new(spot.x - 300.0, 0.0, spot.z);
+        let cop_hp0 = g.npcs[ci].health;
+        let gang_hp0 = g.npcs[gi].health;
+        let mut fired = false;
+        for _ in 0..600 {
+            g.update(1.0 / 60.0, &InputState::default());
+            if !g.projectiles.is_empty() {
+                fired = true;
+            }
+            if g.npcs[ci].dead || g.npcs[gi].dead || g.npcs[ci].health < cop_hp0 || g.npcs[gi].health < gang_hp0 {
+                break;
+            }
+        }
+        assert!(fired, "nobody fired a shot");
+        assert!(
+            g.npcs[ci].health < cop_hp0 || g.npcs[gi].health < gang_hp0 || g.npcs[ci].dead || g.npcs[gi].dead,
+            "the fight never landed a hit"
+        );
+    }
+
+    #[test]
+    fn a_wanted_hero_gets_shot_at() {
+        let mut g = Game::new(777);
+        g.wanted = 3.0;
+        // Stand the hero next to a patrol officer.
+        let ci = g.npcs.iter().position(|n| n.kind == NpcKind::Cop).unwrap();
+        let at = g.npcs[ci].pos;
+        g.player.pos = Vec3::new(at.x + 4.0, 0.0, at.z);
+        g.player.health = 100.0;
+        let mut saw_bullet = false;
+        for _ in 0..420 {
+            g.update(1.0 / 60.0, &InputState::default());
+            if g.projectiles.iter().any(|p| !p.from_player) {
+                saw_bullet = true;
+                break;
+            }
+        }
+        assert!(saw_bullet, "the officer never opened fire");
+    }
+
+    #[test]
+    fn stealing_a_car_ejects_its_driver() {
+        let mut g = Game::new(31337);
+        // Find a car that still has a driver and park the hero beside it.
+        let ci = g
+            .cars
+            .iter()
+            .position(|c| c.driver_look.is_some() && c.role != CarRole::Player)
+            .expect("no car with a driver");
+        let cpos = g.cars[ci].pos;
+        g.player.pos = cpos;
+        let before = g.npcs.len();
+        g.try_enter_car();
+        assert_eq!(g.player.car, Some(ci), "failed to take the car");
+        assert!(g.cars[ci].driver_look.is_none(), "driver still in the seat");
+        assert!(g.npcs.len() > before, "the driver was not ejected onto the street");
     }
 }

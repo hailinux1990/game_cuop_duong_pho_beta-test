@@ -206,6 +206,8 @@ pub enum NpcState {
     Chase,
     Shoot,
     Patrol,
+    /// Standing your ground: cops and gang crews trading shots.
+    Brawl,
 }
 
 #[derive(Clone)]
@@ -231,6 +233,8 @@ pub struct Npc {
     pub aim: f32,
     /// Temporary stun / flinch timer.
     pub hurt_t: f32,
+    /// Index of the NPC this one is fighting, when it is not the player.
+    pub target_npc: Option<u32>,
 }
 
 impl Npc {
@@ -291,6 +295,10 @@ pub struct Car {
     pub dead_t: f32,
     /// Distance travelled, for the odometer / HUD.
     pub odo: f32,
+    /// AI driver seated in the cabin, visible through the glass.
+    pub driver_look: Option<crate::prefab::PedLook>,
+    /// Officers this patrol car has dropped off.
+    pub deployed: u32,
 }
 
 impl Car {

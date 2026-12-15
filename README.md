@@ -35,7 +35,7 @@ Chỉ cần mở `index.html` qua một HTTP server (trình duyệt chặn WASM 
 | Đồ họa | Three.js r128 | **WebGL2 / GLES3 + GLSL ES 3.00 viết tay** |
 | Nguồn hình ảnh | texture thủ tục trong JS | **texture thủ tục trong Rust** (brick, concrete, asphalt, facade, water…) |
 | Vị trí | `js/game.js` (9.257 dòng) | **`src/` — 16 module Rust** |
-| Kiểm thử | 390 test Node | **62 test headless (`cargo test`)** |
+| Kiểm thử | 390 test Node | **67 test headless (`cargo test`)** |
 | Bản đồ | Vice City (neon, pastel) | **Liberty City của GTA III** (xám, gạch đỏ, công nghiệp) |
 | Bản cũ | — | giữ nguyên trong `legacy-js/` để đối chiếu |
 
@@ -111,10 +111,22 @@ Cảm ứng: joystick ảo góc dưới-trái + nút FIRE góc dưới-phải.
 
 - **Thành phố sống**: ~72 dân đi lại (bỏ chạy khi có nổ súng), 16 cảnh sát tuần tra,
   18 côn đồ băng đảng có súng; xe cộ chạy theo **đồ thị đường** đúng làn phải, xe đỗ ven đường.
+- **TÀI XẾ NPC NGỒI TRONG XE (roll back)**: mọi xe AI đều có **tài xế ngồi trong ca-bin, nhìn
+  thấy xuyên qua kính** (kính xe giờ là vật liệu trong suốt). Cướp xe → tài xế **bị hất ra đường
+  rồi bỏ chạy**; xe nổ → tài xế biến mất cùng xe.
+- **BĂNG ĐẢNG TỰ ĐỘNG TẤN CÔNG (roll back)**: bước vào địa bàn cách côn đồ **14 m** là chúng
+  **phát hiện → rượt → dừng lại ở 9 m rồi nổ súng** — **không cần có sao truy nã**. Ra xa 50 m
+  thì chúng quay về địa bàn.
+- **CẢNH SÁT ↔ BĂNG ĐẢNG ĐÁNH NHAU (roll back)**: cảnh sát đi tuần phát hiện côn đồ trong
+  18 m là **rượt và bắn**; côn đồ **bắn trả** để giữ địa bàn — hai bên bắn nhau thật, có máu, có xác.
+- **CẢNH SÁT NHẢY XUỐNG XE (roll back)**: xe tuần tra dừng lại gần bạn sẽ **thả tối đa 2 cảnh sát**
+  xuống đường để truy đuổi.
 - **Truy nã 1–5 sao**: nổ súng nơi công cộng → tăng sao → **xe cảnh sát LCPD / FBI** truy đuổi,
   cảnh sát xuống xe, bắn. Mức truy nã giảm dần khi không còn cảnh sát nào trong 45 m.
 - **Chiến đấu**: auto-aim kiểu GTA (±12,6°), headshot, đạn bị tường chặn, nạp đạn có thời gian,
-  lựu đạn nảy và nổ lan, **bắn từ trong xe**.
+  lựu đạn nảy và nổ lan, **bắn từ trong xe**. Cảnh sát bắn 7–13 máu/viên, côn đồ 4–9 máu/viên,
+  chính xác giảm dần theo khoảng cách; **ngồi trong xe thì đạn ăn vào thân xe, không ăn vào máu**.
+- **HUD vũ khí / đạn dược**: giữ nguyên — tên vũ khí + `băng / dự trữ`, cảnh báo `RELOADING`.
 - **Xe cộ**: 10 loại (sedan, taxi vàng, muscle, sport, van, pickup, truck, LCPD, FBI, ambulance),
   lái arcade có trôi bánh, thân xe nghiêng khi cua, nhún khi tăng/phanh, bánh quay theo tốc độ.
 - **Xe trúng đạn**: bạn **không mất máu** khi ngồi trong xe — đạn ăn vào thân xe, xe tối dần rồi **nổ**.
@@ -172,12 +184,12 @@ src/
 ## ✅ Kiểm chứng
 
 ```bash
-./build.sh test      # 62 test headless
+./build.sh test      # 67 test headless
 ./build.sh web       # build wasm → web/pkg/
 ./build.sh shots     # render 8 ảnh PNG bằng renderer thật (cần Mesa EGL)
 ```
 
-**62 test** chạy bằng `cargo test --lib` (không cần GPU), bao gồm:
+**67 test** chạy bằng `cargo test --lib` (không cần GPU), bao gồm:
 
 - đại số tuyến tính, ma trận nghịch đảo, phép chiếu, phát hiện va chạm AABB, raycast
 - tính tất định và tính tileable của noise/fbm
@@ -218,6 +230,8 @@ Tạo lại bằng `./build.sh shots` → `shots/*.png`.
 | `docks.png` | Bến cảng 11:00 — container, cần cẩu giàn |
 | `chase.png` | 20:30 mưa — lái xe, đường ướt bóng |
 | `aerial.png` | 14:00 góc cao nhìn toàn thành phố |
+| `driver.png` | Cận cảnh: **tài xế NPC ngồi sau kính xe** |
+| `shootout.png` | 20:00 truy nã 3 sao: xe LCPD, cảnh sát bắn, tia đạn |
 
 ---
 

@@ -119,6 +119,10 @@ mod imp {
         cam_dist: f32,
         in_car: bool,
         warmup: u32,
+        /// Wanted level to set before the warm-up.
+        wanted: f32,
+        /// Frame the shot on the nearest car so the seated driver is visible.
+        closeup: bool,
     }
 
     const SCENES: &[Scene] = &[
@@ -132,6 +136,8 @@ mod imp {
             cam_dist: 7.0,
             in_car: false,
             warmup: 90,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "dusk",
@@ -143,6 +149,8 @@ mod imp {
             cam_dist: 7.5,
             in_car: false,
             warmup: 60,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "night",
@@ -154,6 +162,8 @@ mod imp {
             cam_dist: 7.5,
             in_car: false,
             warmup: 60,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "portland",
@@ -165,6 +175,8 @@ mod imp {
             cam_dist: 8.0,
             in_car: false,
             warmup: 60,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "bridge",
@@ -176,6 +188,8 @@ mod imp {
             cam_dist: 9.0,
             in_car: false,
             warmup: 60,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "docks",
@@ -187,6 +201,8 @@ mod imp {
             cam_dist: 9.0,
             in_car: false,
             warmup: 60,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "chase",
@@ -198,6 +214,8 @@ mod imp {
             cam_dist: 9.0,
             in_car: true,
             warmup: 120,
+            wanted: 0.0,
+            closeup: false,
         },
         Scene {
             name: "aerial",
@@ -209,6 +227,34 @@ mod imp {
             cam_dist: 11.5,
             in_car: false,
             warmup: 60,
+            wanted: 0.0,
+            closeup: false,
+        },
+        Scene {
+            name: "driver",
+            hour: 10.0,
+            weather: Weather::Clear,
+            at: None,
+            cam_yaw: 0.9,
+            cam_pitch: 0.24,
+            cam_dist: 7.0,
+            in_car: false,
+            warmup: 90,
+            wanted: 0.0,
+            closeup: true,
+        },
+        Scene {
+            name: "shootout",
+            hour: 20.0,
+            weather: Weather::Clear,
+            at: Some(Vec3::new(0.0, 0.0, 88.0)),
+            cam_yaw: 0.7,
+            cam_pitch: 0.26,
+            cam_dist: 8.5,
+            in_car: false,
+            warmup: 260,
+            wanted: 3.0,
+            closeup: false,
         },
     ];
 
@@ -221,6 +267,8 @@ mod imp {
         let mut height = 720i32;
         let mut seed = 20240615u32;
         let mut no_hud = false;
+        let mut no_drivers = false;
+        let mut closeup_car = false;
 
         let mut i = 1;
         while i < args.len() {
@@ -239,6 +287,8 @@ mod imp {
                 }
                 "--all" => all = true,
                 "--nohud" => no_hud = true,
+                "--nodrivers" => no_drivers = true,
+                "--closeup" => closeup_car = true,
                 "--width" => {
                     i += 1;
                     width = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(width);
@@ -300,6 +350,10 @@ mod imp {
             app.game.camera.dist = scene.cam_dist;
             app.game.snap_camera();
 
+            // Every scene starts on foot unless it asks for a car.
+            if !scene.in_car {
+                app.game.player.car = None;
+            }
             if scene.in_car {
                 let p = app.game.player.pos;
                 let mut best = None;
@@ -320,15 +374,68 @@ mod imp {
                 }
             }
 
+            app.game.wanted = scene.wanted;
+
             // Let the city breathe so traffic and crowds are visible.
             let idle = InputState::default();
             for _ in 0..scene.warmup {
                 app.step(1.0 / 30.0, &idle);
             }
-            // Re-apply the camera after the warmup (the sim moves the player).
-            app.game.camera.yaw = scene.cam_yaw;
-            app.game.camera.pitch = scene.cam_pitch;
-            app.game.camera.dist = scene.cam_dist;
+            app.game.wanted = scene.wanted;
+
+            // Optional close-up: stand the hero beside a car so the seated
+            // driver (and the glass over him) can be inspected.
+            if closeup_car || scene.closeup {
+                let p = app.game.player.pos;
+                let mut best: Option<(f32, usize)> = None;
+                for (ci, c) in app.game.cars.iter().enumerate() {
+                    if c.dead || c.driver_look.is_none() {
+                        continue;
+                    }
+                    let d = c.pos.dist_xz(p);
+                    if best.map(|(bd, _)| d < bd).unwrap_or(true) {
+                        best = Some((d, ci));
+                    }
+                }
+                if let Some((_, ci)) = best {
+                    let c = app.game.cars[ci].clone();
+                    let f = c.forward();
+                    let right = Vec3::new(f.z, 0.0, -f.x);
+                    // Stand on the driver's side and look straight at the cabin.
+                    app.game.player.pos = c.pos - right * (c.half_width() + 1.9);
+                    app.game.player.yaw = c.yaw - 1.6;
+                    for _ in 0..3 {
+                        app.step(1.0 / 60.0, &InputState::default());
+                    }
+                    app.game.camera.yaw = right.x.atan2(right.z);
+                    app.game.camera.pitch = 0.06;
+                    app.game.camera.dist = 2.2;
+                    // The orbit position is smoothed by update_camera, so snap
+                    // it once here or the view matrix keeps the old eye point.
+                    app.game.snap_camera();
+                    eprintln!(
+                        "closeup: {} at {:?} h={} | player {:?} | cam yaw {:.2}",
+                        c.spec.kind.label(),
+                        c.pos,
+                        c.spec.kind.height(),
+                        app.game.player.pos,
+                        app.game.camera.yaw
+                    );
+                }
+            }
+
+            // Re-apply the scene camera after the warmup (the sim moves the
+            // player) — unless a close-up already framed the shot.
+            if !closeup_car {
+                app.game.camera.yaw = scene.cam_yaw;
+                app.game.camera.pitch = scene.cam_pitch;
+                app.game.camera.dist = scene.cam_dist;
+            }
+            if no_drivers {
+                for c in app.game.cars.iter_mut() {
+                    c.driver_look = None;
+                }
+            }
             app.render();
             app.render();
 

@@ -335,6 +335,28 @@ pub fn emit_ped(mb: &mut MeshBuilder, look: &PedLook, pos: Vec3, yaw: f32, pose:
     }
 }
 
+/// The AI driver sitting inside a car, visible through the glass.
+///
+/// Mirrors the legacy `makeDriver`: a small figure in the driver seat that the
+/// player can see when stealing the car.
+pub fn emit_driver(dm: &mut DynMesh, look: &PedLook, car_pos: Vec3, car_yaw: f32, car_height: f32) {
+    let f = Vec3::from_yaw(car_yaw);
+    let right = Vec3::new(f.z, 0.0, -f.x);
+    // Driver seat: left-hand side, just ahead of the cabin centre.
+    let seat = car_pos
+        + right * -0.38
+        + f * 0.18
+        + Vec3::new(0.0, 0.94 * car_height - 1.72, 0.0);
+    let pose = PedPose {
+        walk_phase: 0.0,
+        walk_amt: 0.0,
+        crouch: 0.0,
+        aim: 0.0,
+        seated: true,
+    };
+    emit_ped(&mut dm.solid, look, seat, car_yaw, &pose, 0.92);
+}
+
 // ---------------------------------------------------------------------------
 // Vehicles
 // ---------------------------------------------------------------------------
@@ -557,16 +579,33 @@ pub fn emit_car(dm: &mut DynMesh, spec: &CarSpec, pose: &CarPose) {
         CarKind::Pickup => (-l * 0.20, l * 0.24),
         _ => (-l * 0.26, l * 0.22),
     };
+    // The cabin is a shell — roof slab plus four pillars — so the seated
+    // driver is visible through the glass instead of buried in a solid box.
+    let roof_thick = 0.09;
     dm.solid.box_m(
-        Vec3::new(-cabin_w * 0.5, body_y1, cab_z0),
+        Vec3::new(-cabin_w * 0.5, roof_y - roof_thick, cab_z0),
         Vec3::new(cabin_w * 0.5, roof_y, cab_z1),
         tint(spec.body),
         1.0,
         body_m,
     );
+    for (px, pz) in [
+        (-cabin_w * 0.5, cab_z0),
+        (cabin_w * 0.5, cab_z0),
+        (-cabin_w * 0.5, cab_z1),
+        (cabin_w * 0.5, cab_z1),
+    ] {
+        dm.solid.box_m(
+            Vec3::new(px - 0.06, body_y1, pz - 0.05),
+            Vec3::new(px + 0.06, roof_y - roof_thick, pz + 0.05),
+            tint(spec.body),
+            1.0,
+            body_m,
+        );
+    }
 
     // --- glazing ----------------------------------------------------------
-    let glass_c = rgb8(0x3E, 0x50, 0x60);
+    let glass_c = rgb8(0x9A, 0xB2, 0xC4);
     let gy0 = body_y1 + 0.06;
     let gy1 = roof_y - 0.07;
     {

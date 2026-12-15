@@ -227,6 +227,7 @@ struct SceneUniforms {
     spec: Option<HUniform>,
     time: Option<HUniform>,
     lamp: Option<HUniform>,
+    alpha: Option<HUniform>,
 }
 
 struct GlowUniforms {
@@ -353,6 +354,7 @@ impl Renderer {
             spec: gl.uniform_location(&scene, "u_spec"),
             time: gl.uniform_location(&scene, "u_time"),
             lamp: gl.uniform_location(&scene, "u_lamp"),
+            alpha: gl.uniform_location(&scene, "u_alpha"),
         };
         let glow_u = GlowUniforms {
             vp: gl.uniform_location(&glow, "u_vp"),
@@ -637,12 +639,25 @@ impl Renderer {
             }
             self.draw_dyn(DynSlot::Solid);
 
-            // Car glazing.
+            // Car glass: transparent, so the driver inside stays visible.
+            gl.enable(BLEND);
+            gl.blend_func(SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
+            gl.depth_mask(false);
+            gl.disable(CULL_FACE);
+            if let Some(l) = &self.scene_u.alpha {
+                gl.uniform_f32(l, 0.34);
+            }
             {
                 let t = self.albedo[Mat::Glass.index()].clone();
                 gl.bind_texture(0, &t);
             }
             self.draw_dyn(DynSlot::Glass);
+            gl.enable(CULL_FACE);
+            gl.depth_mask(true);
+            gl.disable(BLEND);
+            if let Some(l) = &self.scene_u.alpha {
+                gl.uniform_f32(l, 1.0);
+            }
 
             // -----------------------------------------------------------
             // 4. Additive glow: lit windows, lamps, headlights, fire
@@ -786,6 +801,9 @@ impl Renderer {
         }
         if let Some(l) = &u.tex {
             gl.uniform_i32(l, 0);
+        }
+        if let Some(l) = &u.alpha {
+            gl.uniform_f32(l, 1.0);
         }
     }
 

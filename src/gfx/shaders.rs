@@ -54,6 +54,7 @@ uniform vec2 u_uv_scroll;
 uniform float u_spec;
 uniform float u_time;
 uniform float u_lamp;      // 0 day .. 1 night: how strongly lamps read
+uniform float u_alpha;     // 1.0 opaque; < 1.0 for the car-glass pass
 
 out vec4 o_col;
 
@@ -103,7 +104,7 @@ void main() {
     float f = 1.0 - exp(-pow(max(dist - u_fog_start, 0.0) * u_fog_density, 1.5));
     c = mix(c, u_fog_col, clamp(f, 0.0, 1.0));
 
-    o_col = vec4(c, 1.0);
+    o_col = vec4(c, u_alpha);
 }
 "#;
 
