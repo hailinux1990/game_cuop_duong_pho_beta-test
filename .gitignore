@@ -10,7 +10,7 @@
 /.ref
 
 # native screenshot output
-/shots
+# screenshots are committed as visual proof
 
 # Nestjs / node leftovers from the legacy JS build
 /dist
