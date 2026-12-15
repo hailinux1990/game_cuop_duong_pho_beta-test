@@ -1,4 +1,18 @@
-# Nestjs specific
+# Rust build output
+/target
+
+# local toolchain + verification tooling
+/.rust
+/.pw
+/.npmcache
+/.npm
+/.tmp
+/.ref
+
+# native screenshot output
+/shots
+
+# Nestjs / node leftovers from the legacy JS build
 /dist
 /node_modules
 /build
@@ -11,12 +25,11 @@ npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-lerna-debug.log*
 
 # dotenv environment variable files
 .env
 .env.development
-.env.test
+.env.local
 .env.production
 
 # temp directory

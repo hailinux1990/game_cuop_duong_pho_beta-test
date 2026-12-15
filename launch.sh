@@ -1,39 +1,18 @@
 #!/bin/bash
-# PIXEL VICE CITY Game Launcher - Linux/macOS
-# Created for easy distribution of the GTA-style 3D game
-
-echo "===================================================="
-echo "            PIXEL VICE CITY - Game Server Launcher"
-echo "===================================================="
-echo ""
-echo "Starting PIXEL VICE CITY game server..."
-echo ""
-echo "SERVER WILL BE AVAILABLE AT:"
-echo "  http://localhost:8123/"
-echo ""
-echo "Instructions:"
-echo "   1. Wait for server to start (you see server messages)"
-echo "   2. Open your browser"
-echo "   3. Go to: http://localhost:8123/"
-echo "   4. Game loads automatically!"
-echo ""
-echo "Press Ctrl+C to stop the server"
-echo ""
-echo "===================================================="
-
-# Change to the directory where this script is located
+# LIBERTY STREET IV — game launcher (Linux / macOS)
+# Serves the prebuilt Rust/WebAssembly build on http://localhost:8123/
+set -e
 cd "$(dirname "$0")"
 
-# Start Python HTTP server on port 8123
-echo "Server started at: http://localhost:8123/"
-echo "Press Ctrl+C to stop"
-python3 -m http.server 8123
+if [ ! -f "web/pkg/liberty_bg.wasm" ]; then
+  echo "web/pkg is missing — running ./build.sh first (needs Rust + wasm-bindgen)"
+  ./build.sh web
+fi
 
-echo ""
-echo "===================================================="
-echo "            Server stopped. Goodbye!"
-echo "===================================================="
-echo ""
-
-# Keep terminal open on error
-read -p "Press Enter to exit..." -n 1 -s
+PORT="${1:-8123}"
+echo "=================================================="
+echo "  LIBERTY STREET IV — Rust + WebGL2"
+echo "  Open: http://localhost:${PORT}/"
+echo "  Ctrl+C to stop"
+echo "=================================================="
+python3 -m http.server "$PORT"
