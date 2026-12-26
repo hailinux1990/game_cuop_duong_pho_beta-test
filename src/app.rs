@@ -133,7 +133,7 @@ impl App {
         self.hud_mesh.indices.clear();
         self.radar_mesh.verts.clear();
         self.radar_mesh.indices.clear();
-        if self.show_hud && self.game.hud_visible && !self.game.player.dead {
+        if self.show_hud && self.game.hud_visible {
             let w = self.width as f32;
             let h = self.height as f32;
             let ctx = HudContext {

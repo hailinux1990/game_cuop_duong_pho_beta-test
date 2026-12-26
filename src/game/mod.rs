@@ -2,6 +2,7 @@
 
 pub mod combat;
 pub mod entities;
+mod lcs;
 pub mod mission;
 
 use crate::math::{angle_delta, approach_angle, clamp, lerp, move_toward, Vec3};
@@ -134,6 +135,10 @@ pub struct HudState {
     pub mission_detail: String,
     pub district: String,
     pub blips: Vec<Blip>,
+    /// Big centre-screen text (WASTED, BUSTED, MISSION PASSED), empty when none.
+    pub banner: &'static str,
+    /// Locked target: head position and remaining health 0..1.
+    pub lock: Option<(Vec3, f32)>,
     pub wanted_decay: f32,
 }
 
@@ -165,6 +170,13 @@ pub struct Game {
     pub gang_kills: u32,
     /// Sound cues queued this frame; the platform layer drains them.
     pub sounds: Vec<Sound>,
+    /// Auto-aim lock: NPC index and its last position.
+    pub lock: Option<(usize, Vec3)>,
+    pub bust_t: f32,
+    pub busted: bool,
+    /// Pay 'n' Spray garage.
+    pub spray: Vec3,
+    in_spray: bool,
 }
 
 impl Game {
@@ -205,7 +217,13 @@ impl Game {
             hud: HudState::default(),
             gang_kills: 0,
             sounds: Vec::new(),
+            lock: None,
+            bust_t: 0.0,
+            busted: false,
+            spray: Vec3::ZERO,
+            in_spray: false,
         };
+        game.spray = game.find_spray();
         game.spawn_city_life();
         game.snap_camera();
         game.refresh_hud();
@@ -420,6 +438,9 @@ impl Game {
             };
         }
 
+        let mut input = *input;
+        self.update_lock(dt, &mut input);
+        let input = &input;
         self.update_player(dt, input);
         self.update_camera(dt, input);
         self.update_traffic(dt);
@@ -428,6 +449,8 @@ impl Game {
         self.update_fx(dt);
         self.update_pickups(dt);
         self.update_wanted(dt);
+        self.update_arrest(dt);
+        self.update_spray();
         // Take the mission out so it can mutate the rest of the game.
         let mut mission = core::mem::take(&mut self.mission);
         mission.update(self, dt);
@@ -594,6 +617,7 @@ impl Game {
             self.damage_car(idx, 4.0, true);
         }
 
+        self.run_over(idx);
         let car = &self.cars[idx];
         self.player.pos = car.pos + Vec3::new(0.0, car.spec.kind.height() * 0.42, 0.0);
         self.player.yaw = car.yaw;
@@ -787,7 +811,9 @@ impl Game {
         let spread = if aiming { w.spread * 0.4 } else { w.spread };
 
         let cone = if aiming { combat::ASSIST_CONE_AIM } else { combat::ASSIST_CONE };
-        let target = self.find_assist_target(origin, base_yaw, w.range, cone);
+        let target = self
+            .locked_aim()
+            .or_else(|| self.find_assist_target(origin, base_yaw, w.range, cone));
 
         let dir = if let Some(t) = target {
             (t - origin).norm_or(Vec3::from_yaw(base_yaw))
@@ -1208,6 +1234,7 @@ impl Game {
         self.player.health = 100.0;
         self.player.armor = 0.0;
         self.player.dead = false;
+        let busted = core::mem::take(&mut self.busted);
         self.player.money = (self.player.money * 0.85).max(0.0);
         self.wanted = 0.0;
         for slot in 0..WEAPONS.len() {
@@ -1216,6 +1243,9 @@ impl Game {
                 self.player.ammo[slot] = w.mag;
                 self.player.reserve[slot] = self.player.reserve[slot].max(w.reserve / 2);
             }
+        }
+        if busted {
+            self.confiscate();
         }
         self.snap_camera();
     }
@@ -1595,9 +1625,15 @@ impl Game {
 
             let goal = self.npcs[i].goal;
             let dist_target = target_pos.map(|t| pos.dist_xz(t)).unwrap_or(f32::INFINITY);
+            let arresting = kind == NpcKind::Cop
+                && state == NpcState::Chase
+                && wanted <= 1.0
+                && self.player.car.is_none();
             // Close the distance, then stand and shoot from 9 m out.
             let speed = match state {
                 NpcState::Flee => 5.6,
+                // One star: officers run in to arrest instead of shooting.
+                NpcState::Chase if arresting => if dist_target > 1.2 { 5.4 } else { 0.0 },
                 NpcState::Chase => if dist_target > 9.0 { 4.9 } else { 0.0 },
                 NpcState::Shoot => 0.0,
                 NpcState::Brawl => if dist_target > 9.0 { 4.3 } else { 0.0 },
@@ -1635,7 +1671,7 @@ impl Game {
             let fighting = armed && target_pos.is_some() && in_range && facing;
             self.npcs[i].aim = move_toward(self.npcs[i].aim, if fighting { 1.0 } else { 0.0 }, 6.0 * dt);
 
-            if fighting {
+            if fighting && !arresting {
                 if state != NpcState::Brawl && dist_target < 9.0 {
                     self.npcs[i].state = NpcState::Shoot;
                 }
@@ -1988,6 +2024,8 @@ impl Game {
         self.hud.mission_title = self.mission.title();
         self.hud.mission_detail = self.mission.detail();
         self.hud.blips = self.build_blips();
+        self.hud.banner = self.banner();
+        self.hud.lock = self.lock_marker();
     }
 
     fn build_blips(&self) -> Vec<Blip> {
@@ -2010,6 +2048,7 @@ impl Game {
         if let Some(p) = self.mission.marker() {
             blips.push(Blip { pos: p, color: [1.0, 0.85, 0.2], kind: BlipKind::Mission });
         }
+        blips.push(Blip { pos: self.spray, color: [1.0, 0.35, 0.85], kind: BlipKind::Square });
         for p in &self.pickups {
             blips.push(Blip { pos: p.pos, color: [0.4, 1.0, 0.5], kind: BlipKind::Dot });
         }
@@ -2154,6 +2193,12 @@ impl Game {
                 pos + Vec3::new(0.2, 0.2, 0.2),
                 c,
             );
+        }
+
+        let s = self.spray;
+        for dx in [-2.6f32, 2.6] {
+            let p = Vec3::new(s.x + dx, s.y, s.z);
+            crate::prefab::emit_glow_box(&mut dm.glow, p - Vec3::new(0.15, 0.0, 0.15), p + Vec3::new(0.15, 3.0, 0.15), [1.0, 0.35, 0.85]);
         }
 
         if let Some(m) = self.mission_marker() {

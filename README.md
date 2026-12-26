@@ -109,6 +109,10 @@ Cảm ứng: joystick ảo góc dưới-trái + nút FIRE góc dưới-phải.
 
 ## 🕹 Gameplay
 
+- **Khoá mục tiêu**: giữ chuột phải để khoá, **Q / E** đổi mục tiêu; tam giác trên đầu chuyển xanh → đỏ.
+- **BUSTED**: ở 1 sao cảnh sát áp sát để bắt; bị bắt sẽ mất hết súng đạn.
+- **Pay 'n' Spray** (ô hồng trên radar): lái xe vào, $200 để sửa xe và xoá sao.
+- **Tông người** bằng xe; hiện **WASTED / MISSION PASSED** giữa màn hình.
 - **Thành phố sống**: ~72 dân đi lại (bỏ chạy khi có nổ súng), 16 cảnh sát tuần tra,
   18 côn đồ băng đảng có súng; xe cộ chạy theo **đồ thị đường** đúng làn phải, xe đỗ ven đường.
 - **TÀI XẾ NPC NGỒI TRONG XE (roll back)**: mọi xe AI đều có **tài xế ngồi trong ca-bin, nhìn

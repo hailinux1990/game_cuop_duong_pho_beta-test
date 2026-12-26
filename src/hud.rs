@@ -383,6 +383,22 @@ pub fn draw(hud: &HudState, ctx: &HudContext, mesh: &mut MeshBuilder, radar_mesh
         draw_scope(mesh, w, h, ctx.scope, s);
     }
 
+    // --- lock-on marker: green -> red as the target weakens ---------------
+    if let Some((head, hp)) = hud.lock {
+        if let Some((px, py)) = project(&ctx.vp, head, w, h) {
+            let col = rgba(1.0 - hp, hp * 0.9, 0.1, 1.0);
+            let r = 9.0 * s;
+            quad_uv(mesh, [[px - r, py - r], [px + r, py - r], [px, py + r * 0.4], [px, py + r * 0.4]], [[0.0; 2]; 4], col);
+        }
+    }
+
+    // --- WASTED / BUSTED / MISSION PASSED ----------------------------------
+    if !hud.banner.is_empty() {
+        let col = if hud.banner.starts_with("MISSION") { HUD_GOLD } else { HUD_RED };
+        let size = 6.0 * s;
+        draw_text_shadow(mesh, hud.banner, w * 0.5 - text_width(hud.banner, size) * 0.5, h * 0.36, size, col);
+    }
+
     // --- paused overlay --------------------------------------------------
     if ctx.paused {
         rect(mesh, 0.0, 0.0, w, h, rgba(0.0, 0.0, 0.0, 0.55));
