@@ -133,12 +133,9 @@ impl App {
         self.hud_mesh.indices.clear();
         self.radar_mesh.verts.clear();
         self.radar_mesh.indices.clear();
-<<<<<<< HEAD
-        if self.show_hud && self.game.hud_visible {
-=======
+        // The settings overlay is drawn even when the HUD is hidden.
         let menu_open = self.game.menu_open;
         if menu_open || (self.show_hud && self.game.hud_visible && !self.game.player.dead) {
->>>>>>> b32dd81 (Controls, settings and weapon reticle)
             let w = self.width as f32;
             let h = self.height as f32;
             let weapon = crate::game::combat::weapon(self.game.player.weapon);

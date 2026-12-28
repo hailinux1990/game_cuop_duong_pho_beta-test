@@ -126,6 +126,8 @@ impl Player {
             },
             aim: self.aim_blend,
             seated: self.car.is_some(),
+            // The hero carries whatever slot the HUD shows.
+            weapon: self.weapon as u8,
         }
     }
 
@@ -245,6 +247,10 @@ impl Npc {
             crouch: if self.dead { 1.0 } else { 0.0 },
             aim: self.aim,
             seated: false,
+            weapon: match self.kind {
+                NpcKind::Cop | NpcKind::Gang => 2,
+                NpcKind::Ped => 0,
+            },
         }
     }
 

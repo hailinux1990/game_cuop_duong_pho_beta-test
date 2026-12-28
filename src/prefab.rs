@@ -215,6 +215,47 @@ pub struct PedPose {
     pub aim: f32,
     /// Sitting in a car.
     pub seated: bool,
+    /// Weapon held in the right hand: 0 none, 1 knife, 2 pistol, 3 AK, 4 bomb, 5 sniper.
+    pub weapon: u8,
+}
+
+/// A weapon held in the hand. `m` sits at the hand with +Z forward.
+fn emit_weapon(mb: &mut MeshBuilder, slot: u8, m: Mat4, s: f32, tint: f32) {
+    let steel = [0.26 * tint, 0.27 * tint, 0.30 * tint, 0.0];
+    let dark = [0.11 * tint, 0.11 * tint, 0.12 * tint, 0.0];
+    let wood = [0.38 * tint, 0.27 * tint, 0.16 * tint, 0.0];
+    match slot {
+        1 => {
+            // Knife: short handle, long blade.
+            mb.box_m(Vec3::new(-0.015 * s, -0.02 * s, -0.06 * s), Vec3::new(0.015 * s, 0.02 * s, 0.06 * s), dark, 1.0, m);
+            mb.box_m(Vec3::new(-0.012 * s, -0.025 * s, 0.06 * s), Vec3::new(0.012 * s, 0.03 * s, 0.30 * s), steel, 1.0, m);
+        }
+        2 => {
+            // 9mm pistol: slide, short barrel, grip.
+            mb.box_m(Vec3::new(-0.022 * s, -0.02 * s, 0.00), Vec3::new(0.022 * s, 0.055 * s, 0.18 * s), dark, 1.0, m);
+            mb.box_m(Vec3::new(-0.014 * s, -0.012 * s, 0.18 * s), Vec3::new(0.014 * s, 0.03 * s, 0.28 * s), steel, 1.0, m);
+            mb.box_m(Vec3::new(-0.02 * s, -0.13 * s, 0.02 * s), Vec3::new(0.02 * s, -0.02 * s, 0.09 * s), dark, 1.0, m);
+        }
+        3 => {
+            // AK-47: receiver, magazine, wooden stock and handguard.
+            mb.box_m(Vec3::new(-0.03 * s, -0.035 * s, -0.16 * s), Vec3::new(0.03 * s, 0.045 * s, 0.55 * s), dark, 1.0, m);
+            mb.box_m(Vec3::new(-0.028 * s, -0.17 * s, 0.14 * s), Vec3::new(0.028 * s, -0.035 * s, 0.24 * s), steel, 1.0, m);
+            mb.box_m(Vec3::new(-0.03 * s, -0.045 * s, -0.42 * s), Vec3::new(0.03 * s, 0.04 * s, -0.16 * s), wood, 1.0, m);
+            mb.box_m(Vec3::new(-0.028 * s, -0.03 * s, 0.28 * s), Vec3::new(0.028 * s, 0.04 * s, 0.44 * s), wood, 1.0, m);
+        }
+        4 => {
+            // Grenade: chunky body with a cap.
+            mb.box_m(Vec3::new(-0.05 * s, -0.05 * s, 0.02 * s), Vec3::new(0.05 * s, 0.06 * s, 0.12 * s), [0.28 * tint, 0.34 * tint, 0.22 * tint, 0.0], 1.0, m);
+            mb.box_m(Vec3::new(-0.018 * s, 0.06 * s, 0.05 * s), Vec3::new(0.018 * s, 0.10 * s, 0.09 * s), steel, 1.0, m);
+        }
+        5 => {
+            // Sniper: long rifle with a scope.
+            mb.box_m(Vec3::new(-0.03 * s, -0.04 * s, -0.50 * s), Vec3::new(0.03 * s, 0.04 * s, 0.30 * s), wood, 1.0, m);
+            mb.box_m(Vec3::new(-0.013 * s, -0.018 * s, 0.30 * s), Vec3::new(0.013 * s, 0.018 * s, 1.00 * s), steel, 1.0, m);
+            mb.box_m(Vec3::new(-0.032 * s, 0.06 * s, -0.06 * s), Vec3::new(0.032 * s, 0.115 * s, 0.22 * s), dark, 1.0, m);
+        }
+        _ => {}
+    }
 }
 
 /// Emit a roughly 180 cm tall low-poly person.
@@ -275,17 +316,31 @@ pub fn emit_ped(mb: &mut MeshBuilder, look: &PedLook, pos: Vec3, yaw: f32, pose:
 
     // --- arms -------------------------------------------------------------
     let arm_len = 0.62 * s;
+    let mut right_hand = Vec3::ZERO;
     for (side, sw) in [(-1.0f32, swing2), (1.0, swing)] {
         let sh_x = side * 0.245 * s;
+        // Negative aim pitch swings the arms forward (+Z) instead of back.
         let arm_rot = hip
             .mul(Mat4::translate(Vec3::new(sh_x, torso_len, 0.0)))
-            .mul(Mat4::rotate_x(sw * 0.7 + pose.aim * 1.45));
+            .mul(Mat4::rotate_x(sw * 0.7 - pose.aim * 1.45));
         let arm_m = arm_rot.mul(Mat4::scale(Vec3::new(0.135 * s, arm_len, 0.145 * s)));
         mb.box_m(Vec3::new(-0.5, -1.0, -0.5), Vec3::new(0.5, 0.0, 0.5), shade(look.shirt), 1.0, arm_m);
-        let hand_m = arm_rot
-            .mul(Mat4::translate(Vec3::new(0.0, -arm_len, 0.0)))
-            .mul(Mat4::scale(Vec3::new(0.12 * s, 0.11 * s, 0.12 * s)));
+        let hand_base = arm_rot.mul(Mat4::translate(Vec3::new(0.0, -arm_len, 0.0)));
+        if side > 0.0 {
+            right_hand = hand_base.transform_point(Vec3::ZERO);
+        }
+        let hand_m = hand_base.mul(Mat4::scale(Vec3::new(0.12 * s, 0.11 * s, 0.12 * s)));
         mb.box_m(Vec3::new(-0.5, -1.0, -0.5), Vec3::new(0.5, 0.0, 0.5), shade(look.skin), 1.0, hand_m);
+    }
+
+    // --- held weapon ------------------------------------------------------
+    if pose.weapon != 0 {
+        // Point the muzzle along the character's facing; tilt it down a little
+        // while the arms are not raised.
+        let wm = Mat4::translate(right_hand)
+            .mul(Mat4::rotate_y(yaw))
+            .mul(Mat4::rotate_x(0.55 * (1.0 - pose.aim)));
+        emit_weapon(mb, pose.weapon, wm, s, tint);
     }
 
     // --- head -------------------------------------------------------------
@@ -353,6 +408,7 @@ pub fn emit_driver(dm: &mut DynMesh, look: &PedLook, car_pos: Vec3, car_yaw: f32
         crouch: 0.0,
         aim: 0.0,
         seated: true,
+        weapon: 0,
     };
     emit_ped(&mut dm.solid, look, seat, car_yaw, &pose, 0.92);
 }

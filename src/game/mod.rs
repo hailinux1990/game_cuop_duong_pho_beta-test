@@ -2,11 +2,9 @@
 
 pub mod combat;
 pub mod entities;
-<<<<<<< HEAD
 mod lcs;
-=======
+
 pub mod input;
->>>>>>> b32dd81 (Controls, settings and weapon reticle)
 pub mod mission;
 
 use crate::math::{angle_delta, approach_angle, clamp, lerp, move_toward, Vec3};
@@ -36,6 +34,8 @@ pub struct Camera {
     pub fov: f32,
     /// 0..1 blend into the sniper scope.
     pub scope: f32,
+    /// Sideways offset (metres) putting the hero left of the reticle.
+    pub shoulder: f32,
 }
 
 impl Camera {
@@ -175,7 +175,6 @@ pub struct Game {
     pub gang_kills: u32,
     /// Sound cues queued this frame; the platform layer drains them.
     pub sounds: Vec<Sound>,
-<<<<<<< HEAD
     /// Auto-aim lock: NPC index and its last position.
     pub lock: Option<(usize, Vec3)>,
     pub bust_t: f32,
@@ -183,7 +182,7 @@ pub struct Game {
     /// Pay 'n' Spray garage.
     pub spray: Vec3,
     in_spray: bool,
-=======
+
     /// Current keyboard bindings (rebindable from the settings menu).
     pub bindings: Bindings,
     /// Settings overlay: pauses the world while open.
@@ -196,7 +195,6 @@ pub struct Game {
     pub aim_target: Option<Vec3>,
     /// Bumped whenever the key bindings change, so the shell can persist them.
     pub bindings_version: u32,
->>>>>>> b32dd81 (Controls, settings and weapon reticle)
 }
 
 impl Game {
@@ -222,6 +220,7 @@ impl Game {
                 target: spawn,
                 fov: 62f32.to_radians(),
                 scope: 0.0,
+                shoulder: 0.0,
             },
             rng: Rng::new(seed ^ 0xA5A5_1234),
             clock: 18.5,
@@ -237,20 +236,18 @@ impl Game {
             hud: HudState::default(),
             gang_kills: 0,
             sounds: Vec::new(),
-<<<<<<< HEAD
             lock: None,
             bust_t: 0.0,
             busted: false,
             spray: Vec3::ZERO,
             in_spray: false,
-=======
+
             bindings: Bindings::default(),
             menu_open: false,
             menu_sel: 0,
             rebinding: None,
             aim_target: None,
             bindings_version: 0,
->>>>>>> b32dd81 (Controls, settings and weapon reticle)
         };
         game.spray = game.find_spray();
         game.spawn_city_life();
@@ -432,13 +429,16 @@ impl Game {
     }
 
     pub fn snap_camera(&mut self) {
-        self.camera.target = self.player.pos + Vec3::new(0.0, 1.5, 0.0);
+        let pivot = self.player.pos + Vec3::new(0.0, 1.5, 0.0);
         let off = Vec3::new(
             -self.camera.yaw.sin() * self.camera.pitch.cos(),
             self.camera.pitch.sin(),
             -self.camera.yaw.cos() * self.camera.pitch.cos(),
         ) * self.camera.dist;
-        self.camera.pos = self.camera.target + off;
+        let right = Vec3::new(self.camera.yaw.cos(), 0.0, -self.camera.yaw.sin());
+        let shift = right * self.camera.shoulder;
+        self.camera.target = pivot + shift;
+        self.camera.pos = pivot + off + shift;
     }
 
     // -----------------------------------------------------------------
@@ -478,13 +478,11 @@ impl Game {
         self.update_fx(dt);
         self.update_pickups(dt);
         self.update_wanted(dt);
-<<<<<<< HEAD
         self.update_arrest(dt);
         self.update_spray();
-=======
+
         // What the reticle is locked onto this frame.
         self.aim_target = self.compute_aim_target();
->>>>>>> b32dd81 (Controls, settings and weapon reticle)
         // Take the mission out so it can mutate the rest of the game.
         let mut mission = core::mem::take(&mut self.mission);
         mission.update(self, dt);
@@ -1009,15 +1007,21 @@ impl Game {
             if n.dead {
                 continue;
             }
-            let to = n.pos - origin;
+            // Horizontal miss distance only: `origin` is the eye, `n.pos` is
+            // the feet, so subtracting them in 3D would always be ~1.5 m off.
+            let to = Vec3::new(n.pos.x - origin.x, 0.0, n.pos.z - origin.z);
             let along = to.dot(flat);
             if along < 0.0 || along > range {
                 continue;
             }
             let perp = (to - flat * along).len();
             if perp < 0.55 {
-                let head = origin.y + dir.y * along;
-                let is_head = head > n.pos.y + 1.35 && head < n.pos.y + 1.9;
+                // The round must also be at body height when it arrives.
+                let y = origin.y + dir.y * along;
+                if y < n.pos.y - 0.15 || y > n.pos.y + 1.95 {
+                    continue;
+                }
+                let is_head = y > n.pos.y + 1.35;
                 if best_npc.map(|(_, _, d)| along < d).unwrap_or(true) {
                     best_npc = Some((i, is_head, along));
                 }
@@ -1029,13 +1033,17 @@ impl Game {
             if c.dead {
                 continue;
             }
-            let to = c.pos - origin;
+            let to = Vec3::new(c.pos.x - origin.x, 0.0, c.pos.z - origin.z);
             let along = to.dot(flat);
             if along < 0.0 || along > range {
                 continue;
             }
             let perp = (to - flat * along).len();
             if perp < c.half_width() + 0.4 {
+                let y = origin.y + dir.y * along;
+                if y < c.pos.y - 0.2 || y > c.pos.y + c.spec.kind.height() + 0.2 {
+                    continue;
+                }
                 if best_car.map(|(_, d)| along < d).unwrap_or(true) {
                     best_car = Some((i, along));
                 }
@@ -2105,16 +2113,26 @@ impl Game {
 
         let off = Vec3::new(-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos()) * dist;
 
+        // Over-the-shoulder while armed: shift the whole rig sideways so the
+        // hero sits left of centre and the reticle points past him.
+        let armed = matches!(combat::weapon(self.player.weapon).kind, WeaponKind::Gun | WeaponKind::Bomb)
+            && self.player.car.is_none()
+            && self.camera.scope < 0.5;
+        let want_shoulder = if armed { 0.72 } else { 0.0 };
+        self.camera.shoulder = lerp(self.camera.shoulder, want_shoulder, clamp(dt * 9.0, 0.0, 1.0));
+        let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+        let shift = right * self.camera.shoulder;
+
         // Pull the camera in when a building is in the way.
         let mut frac = 1.0f32;
         for _ in 0..6 {
-            let test = pivot + off * frac;
+            let test = pivot + off * frac + shift;
             if !self.world.blocked(test.x, test.z, 0.35) || frac <= 0.2 {
                 break;
             }
             frac -= 0.16;
         }
-        let mut want = pivot + off * frac;
+        let mut want = pivot + off * frac + shift;
 
         let floor = world::ground_y(want.x, want.z).unwrap_or(-1.0) + 0.4;
         if want.y < floor {
@@ -2122,7 +2140,7 @@ impl Game {
         }
 
         self.camera.pos = self.camera.pos.lerp(want, clamp(dt * 14.0, 0.0, 1.0));
-        self.camera.target = pivot;
+        self.camera.target = pivot + shift;
 
         // FOV widens with speed and narrows down the scope.
         let spd = self.player.car.map(|ci| self.cars[ci].speed.abs()).unwrap_or(0.0);
@@ -2571,6 +2589,70 @@ mod tests {
         });
         g.update(1.0 / 60.0, &InputState::default());
         assert!(g.player.armor >= 45.0, "armour pickup did not count: {}", g.player.armor);
+    }
+
+    #[test]
+    fn a_shot_at_a_nearby_thug_lands() {
+        let mut g = Game::new(2024);
+        g.wanted = 0.0;
+        g.player.weapon = 2; // 9mm
+        let idx = g.npcs.iter().position(|n| n.kind == NpcKind::Gang && !n.dead).unwrap();
+        let npc = g.npcs[idx].pos;
+        // Stand 8 m south of the thug and look straight at him.
+        g.player.pos = Vec3::new(npc.x, 0.0, npc.z - 8.0);
+        g.camera.yaw = 0.0;
+        g.camera.pitch = 0.08;
+
+        let origin = g.player.eye();
+        let dir = (Vec3::new(npc.x, origin.y, npc.z) - origin).norm();
+        let hit = g.raycast_shot(origin, dir, 120.0);
+        assert!(
+            matches!(hit.what, ShotHit::Npc(..)),
+            "raycast missed the target it was aimed at"
+        );
+
+        let before: Vec<f32> = g.npcs.iter().map(|n| n.health).collect();
+        g.try_fire(false);
+        let landed = g
+            .npcs
+            .iter()
+            .zip(before.iter())
+            .any(|(n, b)| n.dead || n.health < *b);
+        assert!(landed, "firing at a thug in the crosshairs did no damage");
+    }
+
+    #[test]
+    fn the_camera_steps_aside_when_armed() {
+        let mut g = Game::new(7);
+        g.player.weapon = 0; // fists
+        for _ in 0..40 {
+            g.update(1.0 / 60.0, &InputState::default());
+        }
+        assert!(g.camera.shoulder < 0.1, "unarmed shoulder {}", g.camera.shoulder);
+        g.player.weapon = 2; // 9mm
+        for _ in 0..40 {
+            g.update(1.0 / 60.0, &InputState::default());
+        }
+        assert!(g.camera.shoulder > 0.5, "armed shoulder {}", g.camera.shoulder);
+    }
+
+    #[test]
+    fn the_hero_carries_the_weapon_in_hand() {
+        let mut g = Game::new(3);
+        g.player.weapon = 2;
+        assert_eq!(g.player.pose().weapon, 2, "weapon slot not passed to the model");
+        let look = crate::prefab::claude_look();
+        let mut armed = crate::mesh::MeshBuilder::new();
+        crate::prefab::emit_ped(&mut armed, &look, Vec3::ZERO, 0.0, &g.player.pose(), 1.0);
+        g.player.weapon = 0;
+        let mut bare = crate::mesh::MeshBuilder::new();
+        crate::prefab::emit_ped(&mut bare, &look, Vec3::ZERO, 0.0, &g.player.pose(), 1.0);
+        assert!(
+            armed.tri_count() > bare.tri_count(),
+            "no weapon geometry in the hand: {} vs {}",
+            armed.tri_count(),
+            bare.tri_count()
+        );
     }
 
     #[test]

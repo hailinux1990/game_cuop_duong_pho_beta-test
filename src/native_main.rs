@@ -326,6 +326,7 @@ mod imp {
         let mut open_menu = false;
         let mut aim_demo = false;
         let mut no_aim = false;
+        let mut no_weapon = false;
 
         let mut i = 1;
         while i < args.len() {
@@ -349,6 +350,7 @@ mod imp {
                 "--menu" => open_menu = true,
                 "--aim" => aim_demo = true,
                 "--noaim" => no_aim = true,
+                "--noweapon" => no_weapon = true,
                 "--width" => {
                     i += 1;
                     width = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(width);
@@ -493,9 +495,25 @@ mod imp {
             }
             // Stand in front of a thug with the pistol so the reticle locks.
             if aim_demo || scene.aim {
-                if let Some(i) = app.game.npcs.iter().position(|n| n.kind == NpcKind::Gang && !n.dead) {
+                // Nearest thug with clear ground in front of him, so the demo
+                // never ends up framed against the inside of a building.
+                let mut pick: Option<(f32, usize, Vec3)> = None;
+                for (i, n) in app.game.npcs.iter().enumerate() {
+                    if n.kind != NpcKind::Gang || n.dead {
+                        continue;
+                    }
+                    let want = Vec3::new(n.pos.x, 0.0, n.pos.z - 6.0);
+                    if app.game.world.blocked(want.x, want.z, 0.8) {
+                        continue;
+                    }
+                    let d = n.pos.dist_xz(app.game.player.pos);
+                    if pick.map(|(bd, _, _)| d < bd).unwrap_or(true) {
+                        pick = Some((d, i, want));
+                    }
+                }
+                if let Some((_, i, want)) = pick {
                     let npc = app.game.npcs[i].pos;
-                    app.game.player.pos = Vec3::new(npc.x, 0.0, npc.z - 6.0);
+                    app.game.player.pos = want;
                     app.game.player.vel = Vec3::ZERO;
                     app.game.player.weapon = 2;
                     app.game.player.aim_blend = 0.0;
@@ -513,6 +531,9 @@ mod imp {
             }
             if no_aim {
                 app.game.aim_target = None;
+            }
+            if no_weapon {
+                app.game.player.weapon = 0;
             }
             if open_menu || scene.menu {
                 app.game.menu_open = true;

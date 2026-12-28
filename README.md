@@ -148,6 +148,11 @@ nút cảm ứng**.
 - **TÂM NGẮM (reticle)**: cầm **súng hoặc bom** là hiện tâm ngắm; khi auto-aim bắt được mục tiêu
   (NPC / xe) thì tâm **khoá thẳng vào vị trí NPC** — khung 4 góc + vòng tròn nhấp nháy — và
   phát bắn đi đúng mục tiêu đó. Cầm tay không / dao thì không có tâm ngắm.
+- **Camera lệch vai khi cầm súng**: camera dịch sang phải để nhân vật **không che tâm ngắm**
+  nữa; tâm ngắm nằm trước nhân vật, không còn nằm sau lưng.
+- **Vũ khí cầm trên tay**: nhân vật (và NPC có súng) giờ **cầm đúng khẩu đang dùng** —
+  dao, súng lục, AK-47, lựu đạn, súng ngắm — mô hình gắn vào **bàn tay phải**, chĩa theo hướng
+  nhìn và hạ nòng khi không ngắm.
 - **GIÁP**: giờ **rơi ra từ xác địch** và **xuất hiện rải rác quanh thành phố** (luôn có ít nhất
   8 điểm tiếp tế giáp + máu), mỗi lần nhặt **+50 giáp**. Góc dưới-phải hiện **số giáp và số máu**.
 - **Xe cộ**: 10 loại (sedan, taxi vàng, muscle, sport, van, pickup, truck, LCPD, FBI, ambulance),

@@ -104,6 +104,10 @@ void main() {
     float f = 1.0 - exp(-pow(max(dist - u_fog_start, 0.0) * u_fog_density, 1.5));
     c = mix(c, u_fog_col, clamp(f, 0.0, 1.0));
 
+    // Soft highlight rolloff: clear-sky noon used to clip concrete to pure
+    // white, which swallowed the reticle and the hero against it.
+    c = 1.0 - exp(-c * 1.28);
+
     o_col = vec4(c, u_alpha);
 }
 "#;
