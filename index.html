@@ -65,15 +65,30 @@
   }
   #hint.show { opacity: 1; }
   #touch { position: fixed; inset: 0; z-index: 6; display: none; pointer-events: none; }
-  #touch .pad {
-    position: absolute; left: 20px; bottom: 20px; width: 132px; height: 132px;
-    border-radius: 50%; border: 2px solid rgba(242,193,78,.4);
-    background: rgba(10,12,18,.42); pointer-events: auto;
+  #touch .dpad {
+    position: absolute; left: 18px; bottom: 18px; width: 168px; height: 168px;
+    display: grid; grid-template-columns: 56px 56px 56px;
+    grid-template-rows: 56px 56px 56px; gap: 0;
+    pointer-events: none;
   }
-  #touch .knob {
-    position: absolute; left: 50%; top: 50%; width: 56px; height: 56px;
-    margin: -28px 0 0 -28px; border-radius: 50%;
-    background: rgba(242,193,78,.55);
+  #touch .dbtn {
+    pointer-events: auto; border: 2px solid rgba(242,193,78,.42);
+    background: rgba(10,12,18,.46); color: #f2c14e; font-size: 22px;
+    line-height: 1; display: flex; align-items: center; justify-content: center;
+    border-radius: 12px; touch-action: none; -webkit-tap-highlight-color: transparent;
+    font-family: inherit; cursor: pointer;
+  }
+  #touch .dbtn.on, #touch .dbtn:active { background: rgba(242,193,78,.38); }
+  #touch .dbtn.up    { grid-column: 2; grid-row: 1; }
+  #touch .dbtn.left  { grid-column: 1; grid-row: 2; }
+  #touch .dbtn.right { grid-column: 3; grid-row: 2; }
+  #touch .dbtn.down  { grid-column: 2; grid-row: 3; }
+  #touch .gear {
+    position: absolute; right: 26px; top: 22px; width: 64px; height: 40px;
+    border-radius: 10px; border: 2px solid rgba(242,193,78,.42);
+    background: rgba(10,12,18,.5); color: #f2c14e; font-size: 11px;
+    letter-spacing: .1em; display: flex; align-items: center; justify-content: center;
+    pointer-events: auto; font-family: inherit;
   }
   #touch .fire {
     position: absolute; right: 26px; bottom: 40px; width: 96px; height: 96px;
@@ -110,15 +125,21 @@
     <div><b>R</b> reload</div>
     <div><b>F</b> enter / exit car</div>
     <div><b>H</b> HUD · <b>T</b> weather</div>
-    <div><b>Esc</b> pause</div>
+    <div><b>Esc</b> settings / rebind keys</div>
   </div>
 </div>
 
 <div id="hint">click to capture the mouse</div>
 
 <div id="touch">
-  <div class="pad"><div class="knob" id="knob"></div></div>
+  <div class="dpad">
+    <button class="dbtn up"    data-act="forward" aria-label="forward">&#9650;</button>
+    <button class="dbtn left"  data-act="left"    aria-label="left">&#9664;</button>
+    <button class="dbtn right" data-act="right"   aria-label="right">&#9654;</button>
+    <button class="dbtn down"  data-act="back"    aria-label="back">&#9660;</button>
+  </div>
   <div class="fire" id="fire">FIRE</div>
+  <div class="gear" id="gear">SET</div>
 </div>
 
 <script type="module">
@@ -240,39 +261,40 @@ window.addEventListener('blur', () => {
 
 if (matchMedia('(pointer: coarse)').matches) {
   document.getElementById('touch').style.display = 'block';
-  const pad = document.querySelector('#touch .pad');
-  const knob = document.getElementById('knob');
-  let active = null;
-  const setStick = (e) => {
-    const r = pad.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
-    const dx = Math.max(-1, Math.min(1, (e.clientX - cx) / (r.width / 2)));
-    const dy = Math.max(-1, Math.min(1, (e.clientY - cy) / (r.height / 2)));
-    knob.style.transform = `translate(${dx * 36}px, ${dy * 36}px)`;
-    if (game) game.stick(dx, -dy);
-  };
-  pad.addEventListener('pointerdown', (e) => {
-    active = e.pointerId;
-    pad.setPointerCapture?.(e.pointerId);
-    setStick(e);
+
+  // Four-way pad. It drives gameplay actions directly, so rebinding the
+  // keyboard never breaks the touch controls.
+  document.querySelectorAll('#touch .dbtn').forEach((btn) => {
+    const act = btn.dataset.act;
+    const down = (e) => {
+      e.preventDefault();
+      btn.classList.add('on');
+      try { btn.setPointerCapture?.(e.pointerId); } catch (_) {}
+      if (game) game.hold_action(act, true);
+    };
+    const up = (e) => {
+      e.preventDefault();
+      btn.classList.remove('on');
+      if (game) game.hold_action(act, false);
+    };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
   });
-  pad.addEventListener('pointermove', (e) => { if (active === e.pointerId) setStick(e); });
-  const end = (e) => {
-    if (active === e.pointerId) {
-      active = null;
-      knob.style.transform = '';
-      if (game) game.stick(0, 0);
-    }
-  };
-  pad.addEventListener('pointerup', end);
-  pad.addEventListener('pointercancel', end);
+
   const fire = document.getElementById('fire');
   fire.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     if (game) { game.mouse_button(0, true); game.tap_fire(); }
   });
   fire.addEventListener('pointerup', () => { if (game) game.mouse_button(0, false); });
+
+  const gear = document.getElementById('gear');
+  gear.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (game) game.open_settings();
+  });
 }
 
 resize();

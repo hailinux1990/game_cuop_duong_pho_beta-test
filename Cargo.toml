@@ -37,6 +37,7 @@ features = [
   "TouchEvent",
   "TouchList",
   "Performance",
+  "Storage",
   "console",
   "WebGl2RenderingContext",
   "WebGlProgram",

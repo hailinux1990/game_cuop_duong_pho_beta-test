@@ -133,9 +133,23 @@ impl App {
         self.hud_mesh.indices.clear();
         self.radar_mesh.verts.clear();
         self.radar_mesh.indices.clear();
+<<<<<<< HEAD
         if self.show_hud && self.game.hud_visible {
+=======
+        let menu_open = self.game.menu_open;
+        if menu_open || (self.show_hud && self.game.hud_visible && !self.game.player.dead) {
+>>>>>>> b32dd81 (Controls, settings and weapon reticle)
             let w = self.width as f32;
             let h = self.height as f32;
+            let weapon = crate::game::combat::weapon(self.game.player.weapon);
+            let armed = matches!(
+                weapon.kind,
+                crate::game::combat::WeaponKind::Gun | crate::game::combat::WeaponKind::Bomb
+            );
+            let aim_target = self
+                .game
+                .aim_target
+                .and_then(|p| hud::project(&vp, p, w, h));
             let ctx = HudContext {
                 width: w,
                 height: h,
@@ -147,7 +161,11 @@ impl App {
                 scope: self.game.camera.scope,
                 crosshair: self.game.player.aim_blend > 0.5 || self.game.camera.scope > 0.2,
                 elapsed: self.game.elapsed,
-                paused: false,
+                paused: menu_open,
+                armed,
+                aim_target,
+                menu_rows: if menu_open { self.game.menu_rows() } else { Vec::new() },
+                rebinding: self.game.rebinding_label(),
             };
             hud::draw(&self.game.hud, &ctx, &mut self.hud_mesh, &mut self.radar_mesh);
 
@@ -173,9 +191,10 @@ impl App {
                 self.dm.glow.vertex_count()
             );
             eprintln!(
-                "near cars {} (with visible driver {})",
+                "near cars {} (with visible driver {}) | aim_target {:?}",
                 near_cars,
-                near_drivers
+                near_drivers,
+                self.game.aim_target
             );
             if let Some(v) = self.hud_mesh.verts.last() {
                 eprintln!("last hud vertex color = {:?} pos = {:?}", v.color, v.pos);

@@ -2,7 +2,11 @@
 
 pub mod combat;
 pub mod entities;
+<<<<<<< HEAD
 mod lcs;
+=======
+pub mod input;
+>>>>>>> b32dd81 (Controls, settings and weapon reticle)
 pub mod mission;
 
 use crate::math::{angle_delta, approach_angle, clamp, lerp, move_toward, Vec3};
@@ -12,6 +16,7 @@ use crate::world::gen::generate;
 use crate::world::{self, is_water, World};
 
 use combat::{weapon, WeaponKind, WEAPONS};
+use input::{Action, Bindings, KeyResult, ALL_ACTIONS};
 use entities::*;
 use mission::Mission;
 
@@ -170,6 +175,7 @@ pub struct Game {
     pub gang_kills: u32,
     /// Sound cues queued this frame; the platform layer drains them.
     pub sounds: Vec<Sound>,
+<<<<<<< HEAD
     /// Auto-aim lock: NPC index and its last position.
     pub lock: Option<(usize, Vec3)>,
     pub bust_t: f32,
@@ -177,6 +183,20 @@ pub struct Game {
     /// Pay 'n' Spray garage.
     pub spray: Vec3,
     in_spray: bool,
+=======
+    /// Current keyboard bindings (rebindable from the settings menu).
+    pub bindings: Bindings,
+    /// Settings overlay: pauses the world while open.
+    pub menu_open: bool,
+    /// Highlighted row of the settings menu.
+    pub menu_sel: usize,
+    /// Action currently waiting for a new key.
+    pub rebinding: Option<Action>,
+    /// World point the weapon reticle is locked onto, if any.
+    pub aim_target: Option<Vec3>,
+    /// Bumped whenever the key bindings change, so the shell can persist them.
+    pub bindings_version: u32,
+>>>>>>> b32dd81 (Controls, settings and weapon reticle)
 }
 
 impl Game {
@@ -217,11 +237,20 @@ impl Game {
             hud: HudState::default(),
             gang_kills: 0,
             sounds: Vec::new(),
+<<<<<<< HEAD
             lock: None,
             bust_t: 0.0,
             busted: false,
             spray: Vec3::ZERO,
             in_spray: false,
+=======
+            bindings: Bindings::default(),
+            menu_open: false,
+            menu_sel: 0,
+            rebinding: None,
+            aim_target: None,
+            bindings_version: 0,
+>>>>>>> b32dd81 (Controls, settings and weapon reticle)
         };
         game.spray = game.find_spray();
         game.spawn_city_life();
@@ -418,7 +447,7 @@ impl Game {
 
     pub fn update(&mut self, dt: f32, input: &InputState) {
         let dt = clamp(dt, 0.0, 0.05);
-        if dt <= 0.0 {
+        if dt <= 0.0 || self.menu_open {
             return;
         }
         self.elapsed += dt;
@@ -449,8 +478,13 @@ impl Game {
         self.update_fx(dt);
         self.update_pickups(dt);
         self.update_wanted(dt);
+<<<<<<< HEAD
         self.update_arrest(dt);
         self.update_spray();
+=======
+        // What the reticle is locked onto this frame.
+        self.aim_target = self.compute_aim_target();
+>>>>>>> b32dd81 (Controls, settings and weapon reticle)
         // Take the mission out so it can mutate the rest of the game.
         let mut mission = core::mem::take(&mut self.mission);
         mission.update(self, dt);
@@ -1073,9 +1107,23 @@ impl Game {
                     }
                 }
             }
-            if self.rng.chance(0.35) {
-                let kind = if self.rng.chance(0.5) { PickupKind::Cash } else { PickupKind::Ammo };
-                let amount = if kind == PickupKind::Cash { 60.0 } else { 12.0 };
+            if self.rng.chance(0.42) {
+                let roll = self.rng.next_u32() % 100;
+                let kind = if roll < 40 {
+                    PickupKind::Cash
+                } else if roll < 68 {
+                    PickupKind::Ammo
+                } else if roll < 86 {
+                    PickupKind::Armor
+                } else {
+                    PickupKind::Health
+                };
+                let amount = match kind {
+                    PickupKind::Cash => 60.0,
+                    PickupKind::Armor => 50.0,
+                    PickupKind::Health => 30.0,
+                    PickupKind::Ammo => 12.0,
+                };
                 self.pickups.push(Pickup {
                     kind,
                     pos: pos + Vec3::new(0.0, 0.6, 0.0),
@@ -1262,6 +1310,78 @@ impl Game {
             } else if n.state == NpcState::Wander {
                 n.state = NpcState::Flee;
             }
+        }
+    }
+
+    /// Number of rows in the settings menu (one per action, plus "reset").
+    pub const MENU_LEN: usize = input::ACTION_COUNT + 1;
+
+    /// Rows of the settings menu: `(label, bound key, selected)`.
+    pub fn menu_rows(&self) -> Vec<(String, String, bool)> {
+        let mut rows = Vec::with_capacity(Self::MENU_LEN);
+        for (i, a) in ALL_ACTIONS.iter().enumerate() {
+            rows.push((a.label().to_string(), self.bindings.label_of(*a), i == self.menu_sel));
+        }
+        rows.push(("RESET TO DEFAULTS".to_string(), String::new(), self.menu_sel == input::ACTION_COUNT));
+        rows
+    }
+
+    /// Label of the action waiting for a new key, if any.
+    pub fn rebinding_label(&self) -> Option<String> {
+        self.rebinding.map(|a| a.label().to_string())
+    }
+
+    fn menu_activate(&mut self) {
+        if self.menu_sel < input::ACTION_COUNT {
+            self.rebinding = Some(ALL_ACTIONS[self.menu_sel]);
+        } else {
+            self.bindings.reset();
+            self.bindings_version = self.bindings_version.wrapping_add(1);
+        }
+    }
+
+    /// Resolve a raw key event through the bindings and the settings menu.
+    pub fn map_key(&mut self, code: &str, down: bool) -> KeyResult {
+        // 1. Waiting for the player to press the replacement key.
+        if let Some(action) = self.rebinding {
+            if down {
+                if code == "Escape" {
+                    self.rebinding = None;
+                } else {
+                    self.bindings.set(action, code);
+                    self.bindings_version = self.bindings_version.wrapping_add(1);
+                    self.rebinding = None;
+                }
+            }
+            return KeyResult::Consumed;
+        }
+        // 2. Menu navigation.
+        if self.menu_open {
+            if down {
+                match code {
+                    "ArrowUp" | "KeyW" => self.menu_sel = self.menu_sel.saturating_sub(1),
+                    "ArrowDown" | "KeyS" => {
+                        self.menu_sel = (self.menu_sel + 1).min(Self::MENU_LEN - 1)
+                    }
+                    "Enter" | "Space" => self.menu_activate(),
+                    "Escape" => self.menu_open = false,
+                    _ => {}
+                }
+            }
+            return KeyResult::Consumed;
+        }
+        // 3. Normal play.
+        match self.bindings.action_for(code) {
+            Some(Action::Pause) => {
+                if down {
+                    self.menu_open = true;
+                    self.menu_sel = 0;
+                }
+                // The menu owns the pause key; nothing reaches gameplay.
+                KeyResult::Consumed
+            }
+            Some(a) => KeyResult::Action(a),
+            None => KeyResult::None,
         }
     }
 
@@ -1864,7 +1984,7 @@ impl Game {
                 match p.kind {
                     PickupKind::Cash => gained_money += p.amount,
                     PickupKind::Health => gained_health += 30.0,
-                    PickupKind::Armor => gained_armor += 30.0,
+                    PickupKind::Armor => gained_armor += p.amount,
                     PickupKind::Ammo => gained_ammo += p.amount,
                 }
             }
@@ -1885,6 +2005,25 @@ impl Game {
             }
         }
         self.pickups.retain(|p| !p.taken);
+
+        // Keep a few supplies dotted around the city so armour and health are
+        // always findable, not just dropped by the dead.
+        let supplies = self
+            .pickups
+            .iter()
+            .filter(|p| matches!(p.kind, PickupKind::Armor | PickupKind::Health))
+            .count();
+        if supplies < 8 && self.rng.chance(dt * 0.5) {
+            let pos = self.world.random_land_point(&mut self.rng, self.player.pos, 26.0);
+            let kind = if self.rng.chance(0.55) { PickupKind::Armor } else { PickupKind::Health };
+            self.pickups.push(Pickup {
+                kind,
+                pos: pos + Vec3::new(0.0, 0.6, 0.0),
+                taken: false,
+                spawn_t: 0.0,
+                amount: if kind == PickupKind::Armor { 50.0 } else { 30.0 },
+            });
+        }
     }
 
     // -----------------------------------------------------------------
@@ -1996,6 +2135,21 @@ impl Game {
     // -----------------------------------------------------------------
     // HUD snapshot
     // -----------------------------------------------------------------
+
+    /// The target the auto-aim would currently snap to, for the reticle.
+    fn compute_aim_target(&self) -> Option<Vec3> {
+        let slot = self.player.weapon;
+        let w = weapon(slot);
+        if w.kind != WeaponKind::Gun || self.player.car.is_some() {
+            return None;
+        }
+        let cone = if self.player.aim_blend > 0.5 {
+            combat::ASSIST_CONE_AIM
+        } else {
+            combat::ASSIST_CONE
+        };
+        self.find_assist_target(self.player.eye(), self.camera.yaw, w.range, cone)
+    }
 
     pub fn refresh_hud(&mut self) {
         let w = weapon(self.player.weapon);
@@ -2332,6 +2486,91 @@ mod tests {
         let before = g.npcs[target].health;
         g.explosion(pos, 8.0, 140.0, true);
         assert!(g.npcs[target].dead || g.npcs[target].health < before);
+    }
+
+    #[test]
+    fn the_hero_faces_the_direction_of_travel() {
+        let mut g = Game::new(77);
+        let dirs: [(f32, f32, f32); 4] = [
+            (1.0, 0.0, 0.0),
+            (-1.0, 0.0, std::f32::consts::PI),
+            (0.0, 1.0, std::f32::consts::FRAC_PI_2),
+            (0.0, -1.0, -std::f32::consts::FRAC_PI_2),
+        ];
+        for (fwd, strafe, expected) in dirs {
+            g.player.pos = g.world.spawn;
+            g.player.vel = Vec3::ZERO;
+            g.player.yaw = 0.0;
+            g.camera.yaw = 0.0;
+            let mut input = InputState::default();
+            input.forward = fwd;
+            input.strafe = strafe;
+            for _ in 0..30 {
+                g.update(1.0 / 60.0, &input);
+            }
+            let err = angle_delta(g.player.yaw, expected).abs();
+            assert!(
+                err < 0.25,
+                "fwd {fwd} strafe {strafe}: yaw {} expected {expected}",
+                g.player.yaw
+            );
+        }
+    }
+
+    #[test]
+    fn the_settings_menu_rebinds_a_key() {
+        let mut g = Game::new(1);
+        assert!(matches!(g.map_key("Escape", true), KeyResult::Consumed));
+        assert!(g.menu_open, "pause key should open the settings menu");
+        // Row 0 is MOVE FORWARD: activate it, then press a new key.
+        assert!(matches!(g.map_key("Enter", true), KeyResult::Consumed));
+        assert_eq!(g.rebinding, Some(Action::Forward));
+        g.map_key("KeyI", true);
+        assert_eq!(g.bindings.primary_of(Action::Forward), "KeyI");
+        assert!(g.rebinding.is_none());
+        assert!(g.bindings_version > 0, "rebinding should be flagged for persistence");
+        // The new key drives movement, the old one no longer does.
+        assert_eq!(g.bindings.action_for("KeyI"), Some(Action::Forward));
+        assert_ne!(g.bindings.action_for("KeyW"), Some(Action::Forward));
+        g.map_key("Escape", true);
+        assert!(!g.menu_open);
+    }
+
+    #[test]
+    fn the_reticle_locks_onto_a_nearby_target() {
+        let mut g = Game::new(123);
+        g.wanted = 2.0;
+        g.player.weapon = 2; // 9mm
+        let idx = g.npcs.iter().position(|n| n.kind == NpcKind::Gang && !n.dead).unwrap();
+        let npc = g.npcs[idx].pos;
+        g.player.pos = Vec3::new(npc.x, 0.0, npc.z - 7.0);
+        g.camera.yaw = 0.0; // looking along +Z, straight at the thug
+        g.update(1.0 / 60.0, &InputState::default());
+        assert!(g.aim_target.is_some(), "reticle did not lock onto the target");
+    }
+
+    #[test]
+    fn an_unarmed_hero_has_no_weapon_reticle() {
+        let mut g = Game::new(123);
+        g.player.weapon = 0; // fists
+        g.update(1.0 / 60.0, &InputState::default());
+        assert!(g.aim_target.is_none());
+    }
+
+    #[test]
+    fn an_armour_pickup_raises_armour() {
+        let mut g = Game::new(5);
+        g.player.armor = 0.0;
+        let at = g.player.pos + Vec3::new(0.4, 0.6, 0.0);
+        g.pickups.push(Pickup {
+            kind: PickupKind::Armor,
+            pos: at,
+            taken: false,
+            spawn_t: 0.0,
+            amount: 50.0,
+        });
+        g.update(1.0 / 60.0, &InputState::default());
+        assert!(g.player.armor >= 45.0, "armour pickup did not count: {}", g.player.armor);
     }
 
     #[test]

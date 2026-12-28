@@ -260,6 +260,14 @@ pub struct HudContext {
     pub crosshair: bool,
     pub elapsed: f32,
     pub paused: bool,
+    /// Holding a gun or a bomb: show the weapon reticle.
+    pub armed: bool,
+    /// Screen position of the NPC the auto-aim is locked onto.
+    pub aim_target: Option<(f32, f32)>,
+    /// Settings menu rows: `(label, key, selected)`.
+    pub menu_rows: Vec<(String, String, bool)>,
+    /// Label of the action waiting for a new key.
+    pub rebinding: Option<String>,
 }
 
 const HUD_GOLD: [f32; 4] = [0.95, 0.74, 0.28, 1.0];
@@ -335,7 +343,11 @@ pub fn draw(hud: &HudState, ctx: &HudContext, mesh: &mut MeshBuilder, radar_mesh
     meter(mesh, bx, by, bar_w, bar_h, hud.health / 100.0, HUD_RED, rgba(0.35, 0.08, 0.07, 0.75));
     if hud.armor > 0.5 {
         meter(mesh, bx, by + bar_h + 6.0 * s, bar_w, bar_h, hud.armor / 100.0, HUD_BLUE, rgba(0.08, 0.14, 0.35, 0.75));
+        let av = format!("{:>3}", hud.armor as u32);
+        draw_text_right(mesh, &av, bx - 8.0 * s, by + bar_h + 2.0 * s, 1.7 * s, HUD_WHITE);
     }
+    let hv = format!("{:>3}", hud.health as u32);
+    draw_text_right(mesh, &hv, bx - 8.0 * s, by - 2.0 * s, 1.7 * s, HUD_WHITE);
 
     // --- speedometer when driving ----------------------------------------
     if hud.in_car {
@@ -365,8 +377,16 @@ pub fn draw(hud: &HudState, ctx: &HudContext, mesh: &mut MeshBuilder, radar_mesh
         draw_text_shadow(mesh, detail, 32.0 * s, 54.0 * s, 1.7 * s, HUD_WHITE);
     }
 
-    // --- crosshair -------------------------------------------------------
-    if ctx.crosshair && ctx.scope < 0.3 {
+    // --- settings menu ---------------------------------------------------
+    if !ctx.menu_rows.is_empty() {
+        draw_settings(mesh, ctx, w, h, s);
+    }
+
+    // --- crosshair / weapon reticle ---------------------------------------
+    if (ctx.crosshair || ctx.armed) && ctx.scope < 0.3 {
+        if let Some((tx, ty)) = ctx.aim_target {
+            draw_target_lock(mesh, tx, ty, s, ctx.elapsed);
+        }
         let cx = w * 0.5;
         let cy = h * 0.5;
         let g = 4.0 * s;
@@ -503,6 +523,97 @@ fn draw_radar(
     rect(mesh, rx - bw, ry + size, rx + size + bw, ry + size + bw, edge);
     rect(mesh, rx - bw, ry - bw, rx, ry + size + bw, edge);
     rect(mesh, rx + size, ry - bw, rx + size + bw, ry + size + bw, edge);
+}
+
+/// Reticle locked on a target: four corner brackets, a centre pip and a
+/// spinning outer ring, drawn at the target's projected screen position.
+fn draw_target_lock(mesh: &mut MeshBuilder, x: f32, y: f32, s: f32, t: f32) {
+    let white = rgba(1.0, 0.95, 0.72, 0.95);
+    let dark = rgba(0.0, 0.0, 0.0, 0.6);
+    let r = 15.0 * s;
+    let len = 7.0 * s;
+    let th = 2.0 * s;
+    // Bracket corners.
+    let corners = [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    for (i, (sx, sy)) in corners.iter().enumerate() {
+        let cx = x + sx * r;
+        let cy = y + sy * r;
+        let hx = if *sx < 0.0 { len } else { -len };
+        let vy = if *sy < 0.0 { len } else { -len };
+        // Horizontal arm.
+        let x0 = if hx > 0.0 { cx } else { cx + hx };
+        rect(mesh, x0, cy - th * 0.5, x0 + hx.abs(), cy + th * 0.5, dark);
+        rect(mesh, x0, cy - th * 0.5 * 0.6, x0 + hx.abs(), cy + th * 0.5 * 0.6, white);
+        // Vertical arm.
+        let y0 = if vy > 0.0 { cy } else { cy + vy };
+        rect(mesh, cx - th * 0.5, y0, cx + th * 0.5, y0 + vy.abs(), dark);
+        rect(mesh, cx - th * 0.5 * 0.6, y0, cx + th * 0.5 * 0.6, y0 + vy.abs(), white);
+        let _ = i;
+    }
+    // Centre pip.
+    rect(mesh, x - 1.6 * s, y - 1.6 * s, x + 1.6 * s, y + 1.6 * s, white);
+    rect(mesh, x - 3.2 * s, y - 0.6 * s, x + 3.2 * s, y + 0.6 * s, white);
+    rect(mesh, x - 0.6 * s, y - 3.2 * s, x + 0.6 * s, y + 3.2 * s, white);
+    // Pulsing ring so the lock reads at a glance.
+    let pulse = 0.5 + 0.5 * (t * 6.0).sin();
+    let rr = r + 7.0 * s + pulse * 3.0 * s;
+    let seg = 28;
+    for i in 0..seg {
+        let a = i as f32 / seg as f32 * core::f32::consts::TAU;
+        let px = x + a.cos() * rr;
+        let py = y + a.sin() * rr;
+        let q = 1.4 * s;
+        rect(mesh, px - q, py - q, px + q, py + q, rgba(1.0, 0.85, 0.3, 0.5 * (1.0 - pulse * 0.5)));
+    }
+}
+
+/// The controls / settings panel.
+fn draw_settings(mesh: &mut MeshBuilder, ctx: &HudContext, w: f32, h: f32, s: f32) {
+    // Dim the world behind the panel.
+    rect(mesh, 0.0, 0.0, w, h, rgba(0.02, 0.02, 0.04, 0.72));
+
+    let rows = &ctx.menu_rows;
+    let row_h = 25.0 * s;
+    let panel_w = 620.0 * s;
+    let panel_h = (rows.len() as f32 + 2.6) * row_h + 34.0 * s;
+    let x0 = (w - panel_w) * 0.5;
+    let y0 = ((h - panel_h) * 0.5).max(10.0);
+    panel(mesh, x0, y0, x0 + panel_w, y0 + panel_h);
+
+    draw_text_shadow(mesh, "SETTINGS - CONTROLS", x0 + 22.0 * s, y0 + 14.0 * s, 2.2 * s, HUD_GOLD);
+
+    let mut y = y0 + 44.0 * s;
+    for (label, key, selected) in rows.iter() {
+        if *selected {
+            rect(
+                mesh,
+                x0 + 12.0 * s,
+                y - 4.0 * s,
+                x0 + panel_w - 12.0 * s,
+                y + row_h - 4.0 * s,
+                rgba(0.95, 0.74, 0.28, 0.22),
+            );
+        }
+        let col = if *selected { HUD_GOLD } else { HUD_WHITE };
+        draw_text(mesh, label, x0 + 26.0 * s, y, 1.7 * s, col);
+        if !key.is_empty() {
+            draw_text_right(mesh, key, x0 + panel_w - 30.0 * s, y, 1.7 * s, col);
+        }
+        y += row_h;
+    }
+
+    let footer = match &ctx.rebinding {
+        Some(label) => format!("PRESS A KEY FOR {label}   (ESC CANCELS)"),
+        None => "UP/DOWN: SELECT    ENTER: REBIND    ESC: BACK".to_string(),
+    };
+    draw_text_shadow(
+        mesh,
+        &footer,
+        x0 + 22.0 * s,
+        y0 + panel_h - 28.0 * s,
+        1.5 * s,
+        if ctx.rebinding.is_some() { HUD_GREEN } else { HUD_GOLD },
+    );
 }
 
 /// First-person sniper scope: black surround, reticle, range ladder.
@@ -686,6 +797,10 @@ mod tests {
             crosshair: true,
             elapsed: 1.0,
             paused: false,
+            armed: true,
+            aim_target: Some((640.0, 300.0)),
+            menu_rows: Vec::new(),
+            rebinding: None,
         };
         draw(&hud, &ctx, &mut mesh, &mut radar);
         assert_eq!(radar.tri_count(), 2, "radar should be one quad");

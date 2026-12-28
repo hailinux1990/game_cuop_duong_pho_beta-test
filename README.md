@@ -35,7 +35,7 @@ Chỉ cần mở `index.html` qua một HTTP server (trình duyệt chặn WASM 
 | Đồ họa | Three.js r128 | **WebGL2 / GLES3 + GLSL ES 3.00 viết tay** |
 | Nguồn hình ảnh | texture thủ tục trong JS | **texture thủ tục trong Rust** (brick, concrete, asphalt, facade, water…) |
 | Vị trí | `js/game.js` (9.257 dòng) | **`src/` — 16 module Rust** |
-| Kiểm thử | 390 test Node | **67 test headless (`cargo test`)** |
+| Kiểm thử | 390 test Node | **78 test headless (`cargo test`)** |
 | Bản đồ | Vice City (neon, pastel) | **Liberty City của GTA III** (xám, gạch đỏ, công nghiệp) |
 | Bản cũ | — | giữ nguyên trong `legacy-js/` để đối chiếu |
 
@@ -101,9 +101,23 @@ hoàng hôn cam-đỏ → đêm.
 | **Lăn chuột** | zoom camera |
 | **H** | ẩn / hiện HUD |
 | **T** | đổi thời tiết |
-| **Esc** | tạm dừng |
+| **Esc** | **bảng cài đặt / đổi phím** |
+| **1–6** | chọn thẳng vũ khí (không đổi phím được) |
 
-Cảm ứng: joystick ảo góc dưới-trái + nút FIRE góc dưới-phải.
+### 🎛 Đổi phím trong game
+
+Bấm **Esc** → bảng **SETTINGS - CONTROLS** mở ra (cũng tạm dừng thế giới):
+
+- **↑ / ↓** chọn hành động, **Enter** bắt đầu đổi phím, **bấm phím mới**, **Esc** huỷ.
+- Có **RESET TO DEFAULTS** để trả về mặc định.
+- Bảng lưu **tự động vào localStorage** (`liberty.bindings.v1`), mở lại game vẫn giữ.
+- Đổi phím nào thì phím cũ **tự nhả** khỏi hành động khác để không bị trùng.
+
+### 📱 Cảm ứng
+
+**D-pad 4 nút ▲◀▶▼** ở góc dưới-trái + nút **FIRE** + nút **SET** (mở bảng cài đặt).
+D-pad gọi thẳng *hành động* (không đi qua phím) nên **đổi phím bàn phím không làm hỏng
+nút cảm ứng**.
 
 ---
 
@@ -130,7 +144,12 @@ Cảm ứng: joystick ảo góc dưới-trái + nút FIRE góc dưới-phải.
 - **Chiến đấu**: auto-aim kiểu GTA (±12,6°), headshot, đạn bị tường chặn, nạp đạn có thời gian,
   lựu đạn nảy và nổ lan, **bắn từ trong xe**. Cảnh sát bắn 7–13 máu/viên, côn đồ 4–9 máu/viên,
   chính xác giảm dần theo khoảng cách; **ngồi trong xe thì đạn ăn vào thân xe, không ăn vào máu**.
-- **HUD vũ khí / đạn dược**: giữ nguyên — tên vũ khí + `băng / dự trữ`, cảnh báo `RELOADING`.
+- **HUD vũ khí / đạn dược**: tên vũ khí + `băng / dự trữ`, cảnh báo `RELOADING`.
+- **TÂM NGẮM (reticle)**: cầm **súng hoặc bom** là hiện tâm ngắm; khi auto-aim bắt được mục tiêu
+  (NPC / xe) thì tâm **khoá thẳng vào vị trí NPC** — khung 4 góc + vòng tròn nhấp nháy — và
+  phát bắn đi đúng mục tiêu đó. Cầm tay không / dao thì không có tâm ngắm.
+- **GIÁP**: giờ **rơi ra từ xác địch** và **xuất hiện rải rác quanh thành phố** (luôn có ít nhất
+  8 điểm tiếp tế giáp + máu), mỗi lần nhặt **+50 giáp**. Góc dưới-phải hiện **số giáp và số máu**.
 - **Xe cộ**: 10 loại (sedan, taxi vàng, muscle, sport, van, pickup, truck, LCPD, FBI, ambulance),
   lái arcade có trôi bánh, thân xe nghiêng khi cua, nhún khi tăng/phanh, bánh quay theo tốc độ.
 - **Xe trúng đạn**: bạn **không mất máu** khi ngồi trong xe — đạn ăn vào thân xe, xe tối dần rồi **nổ**.
@@ -188,12 +207,12 @@ src/
 ## ✅ Kiểm chứng
 
 ```bash
-./build.sh test      # 67 test headless
+./build.sh test      # 78 test headless
 ./build.sh web       # build wasm → web/pkg/
 ./build.sh shots     # render 8 ảnh PNG bằng renderer thật (cần Mesa EGL)
 ```
 
-**67 test** chạy bằng `cargo test --lib` (không cần GPU), bao gồm:
+**78 test** chạy bằng `cargo test --lib` (không cần GPU), bao gồm:
 
 - đại số tuyến tính, ma trận nghịch đảo, phép chiếu, phát hiện va chạm AABB, raycast
 - tính tất định và tính tileable của noise/fbm
@@ -236,6 +255,8 @@ Tạo lại bằng `./build.sh shots` → `shots/*.png`.
 | `aerial.png` | 14:00 góc cao nhìn toàn thành phố |
 | `driver.png` | Cận cảnh: **tài xế NPC ngồi sau kính xe** |
 | `shootout.png` | 20:00 truy nã 3 sao: xe LCPD, cảnh sát bắn, tia đạn |
+| `aim.png` | **Tâm ngắm khoá vào côn đồ** (khung 4 góc + vòng tròn) |
+| `menu.png` | **Bảng cài đặt / đổi phím** trong game |
 
 ---
 

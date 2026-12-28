@@ -20,7 +20,7 @@ mod imp {
     use std::path::PathBuf;
 
     use liberty::app::App;
-    use liberty::game::entities::{CarRole, InputState};
+    use liberty::game::entities::{CarRole, InputState, NpcKind};
     use liberty::game::Weather;
     use liberty::gfx::gl::{self, Gl};
     use liberty::math::Vec3;
@@ -123,6 +123,10 @@ mod imp {
         wanted: f32,
         /// Frame the shot on the nearest car so the seated driver is visible.
         closeup: bool,
+        /// Stand in front of a thug with the pistol so the reticle locks.
+        aim: bool,
+        /// Open the controls / settings overlay.
+        menu: bool,
     }
 
     const SCENES: &[Scene] = &[
@@ -138,6 +142,8 @@ mod imp {
             warmup: 90,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "dusk",
@@ -151,6 +157,8 @@ mod imp {
             warmup: 60,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "night",
@@ -164,6 +172,8 @@ mod imp {
             warmup: 60,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "portland",
@@ -177,6 +187,8 @@ mod imp {
             warmup: 60,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "bridge",
@@ -190,6 +202,8 @@ mod imp {
             warmup: 60,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "docks",
@@ -203,6 +217,8 @@ mod imp {
             warmup: 60,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "chase",
@@ -216,6 +232,8 @@ mod imp {
             warmup: 120,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "aerial",
@@ -229,6 +247,8 @@ mod imp {
             warmup: 60,
             wanted: 0.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
         Scene {
             name: "driver",
@@ -242,6 +262,38 @@ mod imp {
             warmup: 90,
             wanted: 0.0,
             closeup: true,
+            aim: false,
+            menu: false,
+        },
+        Scene {
+            name: "aim",
+            hour: 11.0,
+            weather: Weather::Clear,
+            at: None,
+            cam_yaw: 0.0,
+            cam_pitch: 0.12,
+            cam_dist: 5.0,
+            in_car: false,
+            warmup: 40,
+            wanted: 0.0,
+            closeup: false,
+            aim: true,
+            menu: false,
+        },
+        Scene {
+            name: "menu",
+            hour: 20.0,
+            weather: Weather::Clear,
+            at: Some(Vec3::new(0.0, 0.0, 88.0)),
+            cam_yaw: 0.7,
+            cam_pitch: 0.26,
+            cam_dist: 8.5,
+            in_car: false,
+            warmup: 30,
+            wanted: 3.0,
+            closeup: false,
+            aim: false,
+            menu: true,
         },
         Scene {
             name: "shootout",
@@ -255,6 +307,8 @@ mod imp {
             warmup: 260,
             wanted: 3.0,
             closeup: false,
+            aim: false,
+            menu: false,
         },
     ];
 
@@ -269,6 +323,9 @@ mod imp {
         let mut no_hud = false;
         let mut no_drivers = false;
         let mut closeup_car = false;
+        let mut open_menu = false;
+        let mut aim_demo = false;
+        let mut no_aim = false;
 
         let mut i = 1;
         while i < args.len() {
@@ -289,6 +346,9 @@ mod imp {
                 "--nohud" => no_hud = true,
                 "--nodrivers" => no_drivers = true,
                 "--closeup" => closeup_car = true,
+                "--menu" => open_menu = true,
+                "--aim" => aim_demo = true,
+                "--noaim" => no_aim = true,
                 "--width" => {
                     i += 1;
                     width = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(width);
@@ -430,6 +490,33 @@ mod imp {
                 app.game.camera.yaw = scene.cam_yaw;
                 app.game.camera.pitch = scene.cam_pitch;
                 app.game.camera.dist = scene.cam_dist;
+            }
+            // Stand in front of a thug with the pistol so the reticle locks.
+            if aim_demo || scene.aim {
+                if let Some(i) = app.game.npcs.iter().position(|n| n.kind == NpcKind::Gang && !n.dead) {
+                    let npc = app.game.npcs[i].pos;
+                    app.game.player.pos = Vec3::new(npc.x, 0.0, npc.z - 6.0);
+                    app.game.player.vel = Vec3::ZERO;
+                    app.game.player.weapon = 2;
+                    app.game.player.aim_blend = 0.0;
+                    app.game.camera.yaw = 0.0;
+                    app.game.camera.pitch = 0.12;
+                    app.game.camera.dist = 5.0;
+                    app.game.snap_camera();
+                    for _ in 0..2 {
+                        app.step(1.0 / 60.0, &InputState::default());
+                    }
+                    app.game.camera.yaw = 0.0;
+                    app.game.snap_camera();
+                    eprintln!("aim demo: target {:?}", app.game.aim_target);
+                }
+            }
+            if no_aim {
+                app.game.aim_target = None;
+            }
+            if open_menu || scene.menu {
+                app.game.menu_open = true;
+                app.game.menu_sel = 0;
             }
             if no_drivers {
                 for c in app.game.cars.iter_mut() {

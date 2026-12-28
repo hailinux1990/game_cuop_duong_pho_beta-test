@@ -10,18 +10,15 @@ use web_sys::HtmlCanvasElement;
 
 use crate::app::App;
 use crate::game::entities::InputState;
+use crate::game::input::{Action, Bindings, KeyResult};
 use crate::gfx::gl::Gl;
 
-/// Bit flags for held keys, kept as a single integer so JS can toggle cheaply.
-const K_W: u32 = 1 << 0;
-const K_S: u32 = 1 << 1;
-const K_A: u32 = 1 << 2;
-const K_D: u32 = 1 << 3;
-const K_SHIFT: u32 = 1 << 4;
-const K_SPACE: u32 = 1 << 5;
-const K_CTRL: u32 = 1 << 6;
-const K_C: u32 = 1 << 7;
-const K_Z: u32 = 1 << 8;
+/// Held-key bitmask: one bit per [`Action`], so the binding map is the only
+/// place that knows which physical keys drive the game.
+#[inline]
+fn bit(a: Action) -> u32 {
+    1u32 << a.index()
+}
 
 /// One-shot events queued between frames.
 #[derive(Default)]
@@ -36,7 +33,6 @@ struct Pending {
     mouse_dx: f32,
     mouse_dy: f32,
     wheel: f32,
-    paused: bool,
     restart: bool,
 }
 
@@ -48,6 +44,8 @@ pub struct Liberty {
     right_mouse: bool,
     pending: Pending,
     sfx: Sfx,
+    /// Bindings version already written to localStorage.
+    saved_version: u32,
 }
 
 #[wasm_bindgen]
@@ -59,6 +57,10 @@ impl Liberty {
         let gl = Gl::from_canvas(&canvas).map_err(|e| JsValue::from_str(&e))?;
         let app = App::new(gl, width.max(1) as i32, height.max(1) as i32, 20240615)
             .map_err(|e| JsValue::from_str(&e))?;
+        let mut app = app;
+        if let Some(b) = load_bindings() {
+            app.game.bindings = b;
+        }
         Ok(Liberty {
             app,
             keys: 0,
@@ -66,6 +68,7 @@ impl Liberty {
             right_mouse: false,
             pending: Pending::default(),
             sfx: Sfx::new(),
+            saved_version: 0,
         })
     }
 
@@ -76,44 +79,50 @@ impl Liberty {
 
     /// Key down/up. `code` is a `KeyboardEvent.code` value.
     pub fn key(&mut self, code: &str, down: bool) {
-        let bit = match code {
-            "KeyW" | "ArrowUp" => K_W,
-            "KeyS" | "ArrowDown" => K_S,
-            "KeyA" | "ArrowLeft" => K_A,
-            "KeyD" | "ArrowRight" => K_D,
-            "ShiftLeft" | "ShiftRight" => K_SHIFT,
-            "Space" => K_SPACE,
-            "ControlLeft" | "ControlRight" => K_CTRL,
-            "KeyC" => K_C,
-            "KeyZ" => K_Z,
-            _ => 0,
-        };
-        if bit != 0 {
-            if down {
-                self.keys |= bit;
-            } else {
-                self.keys &= !bit;
+        // Number keys pick a weapon directly (not rebindable).
+        if down
+            && !self.app.game.menu_open
+            && self.app.game.rebinding.is_none()
+            && code.starts_with("Digit")
+        {
+            if let Ok(n) = code["Digit".len()..].parse::<usize>() {
+                if (1..=6).contains(&n) {
+                    self.pending.weapon_sel = Some(n - 1);
+                }
             }
         }
-        if !down {
-            return;
+
+        match self.app.game.map_key(code, down) {
+            KeyResult::Action(action) => {
+                if action.is_one_shot() {
+                    if down {
+                        match action {
+                            Action::Reload => self.pending.reload = true,
+                            Action::EnterCar => self.pending.enter = true,
+                            Action::PrevWeapon => self.pending.cycle = -1,
+                            Action::NextWeapon => self.pending.cycle = 1,
+                            Action::ToggleHud => self.pending.toggle_hud = true,
+                            Action::ToggleWeather => self.pending.toggle_weather = true,
+                            _ => {}
+                        }
+                    }
+                } else if down {
+                    self.keys |= bit(action);
+                } else {
+                    self.keys &= !bit(action);
+                }
+            }
+            KeyResult::Consumed => {
+                // The menu took the event; drop held movement so the hero stops.
+                self.keys = 0;
+            }
+            KeyResult::None => {}
         }
-        // One-shot keys.
-        match code {
-            "KeyR" => self.pending.reload = true,
-            "KeyF" | "Enter" => self.pending.enter = true,
-            "KeyH" => self.pending.toggle_hud = true,
-            "KeyT" => self.pending.toggle_weather = true,
-            "KeyQ" => self.pending.cycle = -1,
-            "KeyE" => self.pending.cycle = 1,
-            "Digit1" => self.pending.weapon_sel = Some(0),
-            "Digit2" => self.pending.weapon_sel = Some(1),
-            "Digit3" => self.pending.weapon_sel = Some(2),
-            "Digit4" => self.pending.weapon_sel = Some(3),
-            "Digit5" => self.pending.weapon_sel = Some(4),
-            "Digit6" => self.pending.weapon_sel = Some(5),
-            "Escape" | "KeyP" => self.pending.paused = !self.pending.paused,
-            _ => {}
+
+        // Persist any rebinding immediately.
+        if self.app.game.bindings_version != self.saved_version {
+            self.saved_version = self.app.game.bindings_version;
+            save_bindings(&self.app.game.bindings);
         }
     }
 
@@ -148,31 +157,41 @@ impl Liberty {
         self.sfx.unlock();
     }
 
+    /// Open the controls / settings overlay (touch devices have no Esc key).
+    pub fn open_settings(&mut self) {
+        self.app.game.menu_open = true;
+        self.app.game.menu_sel = 0;
+        self.keys = 0;
+    }
+
     /// Start a fresh city.
     pub fn restart(&mut self) {
         self.pending.restart = true;
     }
 
     pub fn paused(&self) -> bool {
-        self.pending.paused
+        self.app.game.menu_open
     }
 
     /// Advance and draw one frame. `dt` is seconds since the previous frame.
     pub fn tick(&mut self, dt: f32) {
-        if self.pending.paused {
-            // Still draw, just do not simulate.
+        // The settings overlay pauses the world but keeps drawing.
+        if self.app.game.menu_open {
             self.app.render();
+            self.pending.mouse_dx = 0.0;
+            self.pending.mouse_dy = 0.0;
             return;
         }
 
+        let held = |a: Action| (self.keys & bit(a)) != 0;
         let mut input = InputState {
             forward: 0.0,
             strafe: 0.0,
-            jump: (self.keys & K_SPACE) != 0,
-            sprint: (self.keys & K_SHIFT) != 0,
-            crouch: (self.keys & K_C) != 0,
-            crawl: (self.keys & K_Z) != 0,
-            roll: (self.keys & K_CTRL) != 0,
+            jump: held(Action::Jump),
+            sprint: held(Action::Sprint),
+            crouch: held(Action::Crouch),
+            crawl: held(Action::Crawl),
+            roll: held(Action::Roll),
             fire: self.left_mouse || self.pending.fire,
             aim: self.right_mouse,
             reload: self.pending.reload,
@@ -187,16 +206,16 @@ impl Liberty {
             toggle_map: false,
             pause: false,
         };
-        if (self.keys & K_W) != 0 {
+        if held(Action::Forward) {
             input.forward += 1.0;
         }
-        if (self.keys & K_S) != 0 {
+        if held(Action::Back) {
             input.forward -= 1.0;
         }
-        if (self.keys & K_D) != 0 {
+        if held(Action::Right) {
             input.strafe += 1.0;
         }
-        if (self.keys & K_A) != 0 {
+        if held(Action::Left) {
             input.strafe -= 1.0;
         }
 
@@ -242,6 +261,22 @@ impl Liberty {
     }
 }
 
+const BINDINGS_KEY: &str = "liberty.bindings.v1";
+
+fn load_bindings() -> Option<Bindings> {
+    let storage = web_sys::window()?.local_storage().ok()??;
+    let raw = storage.get_item(BINDINGS_KEY).ok()??;
+    Some(Bindings::decode(&raw))
+}
+
+fn save_bindings(b: &Bindings) {
+    if let Some(win) = web_sys::window() {
+        if let Ok(Some(storage)) = win.local_storage() {
+            let _ = storage.set_item(BINDINGS_KEY, &b.encode());
+        }
+    }
+}
+
 /// Install a panic hook that logs to the browser console exactly once.
 fn console_error_panic_hook_once() {
     use std::sync::Once;
@@ -259,18 +294,44 @@ fn console_error_panic_hook_once() {
 impl Liberty {
     /// Left stick: `x`/`y` in -1..1 (y up = forward).
     pub fn stick(&mut self, x: f32, y: f32) {
-        let mut keys = self.keys & !(K_W | K_S | K_A | K_D);
+        let movement = bit(Action::Forward) | bit(Action::Back) | bit(Action::Left) | bit(Action::Right);
+        let mut keys = self.keys & !movement;
         if y > 0.35 {
-            keys |= K_W;
+            keys |= bit(Action::Forward);
         } else if y < -0.35 {
-            keys |= K_S;
+            keys |= bit(Action::Back);
         }
         if x > 0.35 {
-            keys |= K_D;
+            keys |= bit(Action::Right);
         } else if x < -0.35 {
-            keys |= K_A;
+            keys |= bit(Action::Left);
         }
         self.keys = keys;
+    }
+
+    /// On-screen directional pad: hold one action by name.
+    ///
+    /// `name` is one of `forward`, `back`, `left`, `right`, `jump`, `sprint`,
+    /// `roll`, `crouch`, `crawl`. The pad is independent of the key bindings,
+    /// so rebinding the keyboard never breaks the touch controls.
+    pub fn hold_action(&mut self, name: &str, down: bool) {
+        let action = match name {
+            "forward" => Action::Forward,
+            "back" => Action::Back,
+            "left" => Action::Left,
+            "right" => Action::Right,
+            "jump" => Action::Jump,
+            "sprint" => Action::Sprint,
+            "roll" => Action::Roll,
+            "crouch" => Action::Crouch,
+            "crawl" => Action::Crawl,
+            _ => return,
+        };
+        if down {
+            self.keys |= bit(action);
+        } else {
+            self.keys &= !bit(action);
+        }
     }
 
     /// Tap-to-fire from touch devices.
