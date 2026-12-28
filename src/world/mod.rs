@@ -80,6 +80,13 @@ pub fn is_water(x: f32, z: f32) -> bool {
     in_channel(x)
 }
 
+/// Open water: the channels and the ocean, but **not** a bridge deck spanning
+/// them. Walkers and cars use this so they can drive up onto a bridge.
+#[inline]
+pub fn is_open_water(x: f32, z: f32) -> bool {
+    is_water(x, z) && bridge_deck(x, z).is_none()
+}
+
 /// True when the point sits on a bridge deck; returns `(deck height, centre z)`.
 pub fn bridge_deck(x: f32, z: f32) -> Option<(f32, f32)> {
     for &bz in BRIDGE_Z.iter() {

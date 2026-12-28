@@ -135,7 +135,10 @@ impl App {
         self.radar_mesh.indices.clear();
         // The settings overlay is drawn even when the HUD is hidden.
         let menu_open = self.game.menu_open;
-        if menu_open || (self.show_hud && self.game.hud_visible && !self.game.player.dead) {
+        if menu_open
+            || self.game.cheat_open
+            || (self.show_hud && self.game.hud_visible && !self.game.player.dead)
+        {
             let w = self.width as f32;
             let h = self.height as f32;
             let weapon = crate::game::combat::weapon(self.game.player.weapon);
@@ -163,6 +166,14 @@ impl App {
                 aim_target,
                 menu_rows: if menu_open { self.game.menu_rows() } else { Vec::new() },
                 rebinding: self.game.rebinding_label(),
+                cheat_open: self.game.cheat_open,
+                cheat_text: self.game.cheat_text.clone(),
+                cheat_message: if self.game.cheat_message_t > 0.0 {
+                    self.game.cheat_message.clone()
+                } else {
+                    String::new()
+                },
+                cheat_rows: &crate::game::Game::CHEATS,
             };
             hud::draw(&self.game.hud, &ctx, &mut self.hud_mesh, &mut self.radar_mesh);
 

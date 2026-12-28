@@ -2,7 +2,7 @@
 
 use crate::math::{angle_delta, approach_angle, clamp, move_toward, Vec3};
 use crate::prefab::{CarKind, CarSpec, PedLook, PedPose};
-use crate::world::{ground_y, is_water, World};
+use crate::world::{ground_y, is_open_water, World};
 
 pub const GRAVITY: f32 = 20.0;
 pub const PLAYER_RADIUS: f32 = 0.36;
@@ -167,8 +167,9 @@ pub fn step_body(world: &World, pos: &mut Vec3, vel: &mut Vec3, wish: Vec3, dt: 
         nz = rz;
     }
 
-    // Keep walkers out of deep water: they stop at the bank.
-    if is_water(nx, nz) && !is_water(pos.x, pos.z) {
+    // Keep walkers out of deep water: they stop at the bank. A bridge deck
+    // over the channel is solid ground, not water.
+    if is_open_water(nx, nz) && !is_open_water(pos.x, pos.z) {
         nx = pos.x;
         nz = pos.z;
         vel.x = 0.0;
@@ -413,8 +414,8 @@ pub fn drive_car(world: &World, car: &mut Car, throttle: f32, steer_in: f32, han
         return true;
     }
 
-    // Water: cars cannot drive off a quay.
-    if is_water(nx, nz) && !is_water(car.pos.x, car.pos.z) {
+    // Water: cars cannot drive off a quay (bridge decks are solid).
+    if is_open_water(nx, nz) && !is_open_water(car.pos.x, car.pos.z) {
         car.speed *= -0.25;
         return true;
     }

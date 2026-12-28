@@ -82,6 +82,7 @@ impl Liberty {
         // Number keys pick a weapon directly (not rebindable).
         if down
             && !self.app.game.menu_open
+            && !self.app.game.cheat_open
             && self.app.game.rebinding.is_none()
             && code.starts_with("Digit")
         {
@@ -128,6 +129,12 @@ impl Liberty {
 
     /// Mouse button down/up (0 = left, 2 = right).
     pub fn mouse_button(&mut self, button: i32, down: bool) {
+        // Menus and the cheat console swallow clicks.
+        if self.app.game.menu_open || self.app.game.cheat_open {
+            self.left_mouse = false;
+            self.right_mouse = false;
+            return;
+        }
         match button {
             0 => {
                 self.left_mouse = down;

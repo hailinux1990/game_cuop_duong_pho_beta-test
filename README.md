@@ -102,6 +102,7 @@ hoàng hôn cam-đỏ → đêm.
 | **H** | ẩn / hiện HUD |
 | **T** | đổi thời tiết |
 | **Esc** | **bảng cài đặt / đổi phím** |
+| **`** | **bảng cheat** (gõ lệnh + Enter) |
 | **1–6** | chọn thẳng vũ khí (không đổi phím được) |
 
 ### 🎛 Đổi phím trong game
@@ -112,6 +113,20 @@ Bấm **Esc** → bảng **SETTINGS - CONTROLS** mở ra (cũng tạm dừng th�
 - Có **RESET TO DEFAULTS** để trả về mặc định.
 - Bảng lưu **tự động vào localStorage** (`liberty.bindings.v1`), mở lại game vẫn giữ.
 - Đổi phím nào thì phím cũ **tự nhả** khỏi hành động khác để không bị trùng.
+
+### 🎮 Bảng cheat
+
+Bấm **`** (phím dấu huyền, cạnh số 1) để mở **CHEAT CONSOLE**. Gõ lệnh rồi **Enter**:
+
+| Lệnh | Tác dụng |
+|---|---|
+| `health` | **đầy máu** (100) |
+| `armor` | **đầy giáp** (100) |
+| `reload` | **đầy súng và vũ khí** — mọi khẩu đầy băng + đạn dự trữ |
+| `leavemealone` | **giảm truy nã** — xoá hết sao, cảnh sát thôi rượt |
+
+Gõ sai → `UNKNOWN COMMAND`. `Esc` đóng bảng. Thế giới **tạm dừng** trong lúc gõ.
+Phím mở bảng cũng đổi được trong Settings (mục **CHEAT CONSOLE**).
 
 ### 📱 Cảm ứng
 
@@ -160,6 +175,9 @@ nút cảm ứng**.
 - **Lái xe đúng hướng**: vào xe là **camera tự vòng ra sau đuôi xe**, nên bấm **↑** là xe chạy
   tới (rời xa camera), **↓** là lùi, **←/→** rẽ trái/phải đúng chiều trên màn hình. Di chuột vẫn
   xoay camera tự do, thả chuột là camera bám lại sau xe.
+- **Cầu đi được**: **cả đi bộ và lái xe đều lên cầu được** — mặt cầu được tính là đất liền
+  (không phải mặt nước), xe bám theo độ vòm của cầu. Đèn đường trên cầu đã dời ra vỉa hè
+  (trước đây cột đèn nằm giữa lòng đường, chắn ngang cầu).
 - **Xe trúng đạn**: bạn **không mất máu** khi ngồi trong xe — đạn ăn vào thân xe, xe tối dần rồi **nổ**.
 - **Nhiệm vụ luân phiên**: 🔫 *Dọn sạch băng đảng* → 🚗 *Lái xe tới điểm hẹn* → 📍 *Gặp liên lạc viên*,
   thưởng tiền + giáp + đạn, mục tiêu hiện trên radar.

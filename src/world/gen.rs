@@ -604,6 +604,12 @@ fn build_block(g: &mut Gen, i: i32, j: i32, rng: &mut Rng) {
 // ---------------------------------------------------------------------------
 
 fn add_street_lamp(g: &mut Gen, x: f32, z: f32, dir: u8) {
+    add_street_lamp_at(g, x, z, dir, 0.0);
+}
+
+/// Street lamp standing on a surface at height `base_y` (0 on the street, the
+/// deck height on a bridge).
+fn add_street_lamp_at(g: &mut Gen, x: f32, z: f32, dir: u8, base_y: f32) {
     // Pole on the kerb, arm reaching over the road.
     let (dx, dz) = match dir {
         0 => (0.0, -1.0),
@@ -613,10 +619,11 @@ fn add_street_lamp(g: &mut Gen, x: f32, z: f32, dir: u8) {
     };
     let pole = rgb8(0x4A, 0x4C, 0x4F);
     let h = 7.4;
-    g.mat(Mat::Metal).cylinder(x, z, 0.13, 0.0, h, 6, pole, 1.0, false);
+    let y0 = base_y;
+    g.mat(Mat::Metal).cylinder(x, z, 0.13, y0, y0 + h, 6, pole, 1.0, false);
     g.mat(Mat::Metal).box3(
-        Vec3::new(x - 0.09 + dx * 1.2, h - 0.12, z - 0.09 + dz * 1.2),
-        Vec3::new(x + 0.09 + dx * 1.2, h + 0.06, z + 0.09 + dz * 1.2),
+        Vec3::new(x - 0.09 + dx * 1.2, y0 + h - 0.12, z - 0.09 + dz * 1.2),
+        Vec3::new(x + 0.09 + dx * 1.2, y0 + h + 0.06, z + 0.09 + dz * 1.2),
         pole,
         1.0,
     );
@@ -624,15 +631,15 @@ fn add_street_lamp(g: &mut Gen, x: f32, z: f32, dir: u8) {
     let lx = x + dx * 2.3;
     let lz = z + dz * 2.3;
     g.mat(Mat::Metal).box3(
-        Vec3::new(lx - 0.42, h + 0.06, lz - 0.42),
-        Vec3::new(lx + 0.42, h + 0.34, lz + 0.42),
+        Vec3::new(lx - 0.42, y0 + h + 0.06, lz - 0.42),
+        Vec3::new(lx + 0.42, y0 + h + 0.34, lz + 0.42),
         rgb8(0x54, 0x56, 0x58),
         1.0,
     );
     // Sodium glow — GTA III's signature orange pools of light at night.
     g.glow(Mat::Plain).box3(
-        Vec3::new(lx - 0.34, h - 0.06, lz - 0.34),
-        Vec3::new(lx + 0.34, h + 0.06, lz + 0.34),
+        Vec3::new(lx - 0.34, y0 + h - 0.06, lz - 0.34),
+        Vec3::new(lx + 0.34, y0 + h + 0.06, lz + 0.34),
         emissive(1.0, 0.62, 0.24),
         1.0,
     );
@@ -882,13 +889,14 @@ fn build_bridges(g: &mut Gen) {
                 );
             }
 
-            // Lamps along the deck.
+            // Lamps along the deck, on the kerb (never in the middle of the
+            // roadway — a post there would block the player crossing).
             for lx in [x0 + 16.0, (x0 + x1) * 0.5, x1 - 16.0] {
                 let t = (lx - x0) / (x1 - x0);
                 let base = BRIDGE_PEAK * (core::f32::consts::PI * t).sin();
-                add_street_lamp(g, lx, bz - BRIDGE_HALF_W + 0.9, 2);
-                // Nudge the emitted lamp geometry up to deck height.
-                g.solid(Vec3::new(lx - 0.2, base, bz - 0.2), Vec3::new(lx + 0.2, base, bz + 0.2));
+                let lz = bz - BRIDGE_HALF_W + 0.9;
+                add_street_lamp_at(g, lx, lz, 2, base);
+                g.solid(Vec3::new(lx - 0.2, base, lz - 0.2), Vec3::new(lx + 0.2, base + 7.0, lz + 0.2));
             }
             g.landmark_count += 1;
         }

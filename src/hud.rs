@@ -268,6 +268,11 @@ pub struct HudContext {
     pub menu_rows: Vec<(String, String, bool)>,
     /// Label of the action waiting for a new key.
     pub rebinding: Option<String>,
+    /// Cheat console state.
+    pub cheat_open: bool,
+    pub cheat_text: String,
+    pub cheat_message: String,
+    pub cheat_rows: &'static [(&'static str, &'static str)],
 }
 
 const HUD_GOLD: [f32; 4] = [0.95, 0.74, 0.28, 1.0];
@@ -341,13 +346,21 @@ pub fn draw(hud: &HudState, ctx: &HudContext, mesh: &mut MeshBuilder, radar_mesh
     let bx = w - bar_w - 24.0 * s;
     let by = h - 62.0 * s;
     meter(mesh, bx, by, bar_w, bar_h, hud.health / 100.0, HUD_RED, rgba(0.35, 0.08, 0.07, 0.75));
-    if hud.armor > 0.5 {
-        meter(mesh, bx, by + bar_h + 6.0 * s, bar_w, bar_h, hud.armor / 100.0, HUD_BLUE, rgba(0.08, 0.14, 0.35, 0.75));
-        let av = format!("{:>3}", hud.armor as u32);
-        draw_text_right(mesh, &av, bx - 8.0 * s, by + bar_h + 2.0 * s, 1.7 * s, HUD_WHITE);
-    }
+    // Armour is always shown, full or empty, so the player can see it at a glance.
+    meter(
+        mesh,
+        bx,
+        by + bar_h + 6.0 * s,
+        bar_w,
+        bar_h,
+        hud.armor / 100.0,
+        HUD_BLUE,
+        rgba(0.08, 0.14, 0.35, 0.75),
+    );
+    let av = format!("{:>3}", hud.armor as u32);
+    draw_text_right(mesh, &av, bx - 8.0 * s, by + bar_h + 2.0 * s, 1.7 * s, HUD_BLUE);
     let hv = format!("{:>3}", hud.health as u32);
-    draw_text_right(mesh, &hv, bx - 8.0 * s, by - 2.0 * s, 1.7 * s, HUD_WHITE);
+    draw_text_right(mesh, &hv, bx - 8.0 * s, by - 2.0 * s, 1.7 * s, HUD_RED);
 
     // --- speedometer when driving ----------------------------------------
     if hud.in_car {
@@ -380,6 +393,11 @@ pub fn draw(hud: &HudState, ctx: &HudContext, mesh: &mut MeshBuilder, radar_mesh
     // --- settings menu ---------------------------------------------------
     if !ctx.menu_rows.is_empty() {
         draw_settings(mesh, ctx, w, h, s);
+    }
+
+    // --- cheat console ---------------------------------------------------
+    if ctx.cheat_open {
+        draw_cheats(mesh, ctx, w, h, s);
     }
 
     // --- crosshair / weapon reticle ---------------------------------------
@@ -565,6 +583,56 @@ fn draw_target_lock(mesh: &mut MeshBuilder, x: f32, y: f32, s: f32, t: f32) {
         let q = 1.4 * s;
         rect(mesh, px - q, py - q, px + q, py + q, rgba(1.0, 0.85, 0.3, 0.5 * (1.0 - pulse * 0.5)));
     }
+}
+
+/// The cheat console: the list of commands plus the line being typed.
+fn draw_cheats(mesh: &mut MeshBuilder, ctx: &HudContext, w: f32, h: f32, s: f32) {
+    rect(mesh, 0.0, 0.0, w, h, rgba(0.02, 0.02, 0.04, 0.74));
+
+    let row_h = 26.0 * s;
+    let rows = ctx.cheat_rows.len();
+    let panel_w = 620.0 * s;
+    let panel_h = (rows as f32 + 3.2) * row_h + 46.0 * s;
+    let x0 = (w - panel_w) * 0.5;
+    let y0 = ((h - panel_h) * 0.5).max(10.0);
+    panel(mesh, x0, y0, x0 + panel_w, y0 + panel_h);
+
+    draw_text_shadow(mesh, "CHEAT CONSOLE", x0 + 22.0 * s, y0 + 14.0 * s, 2.2 * s, HUD_GOLD);
+
+    let mut y = y0 + 46.0 * s;
+    for (cmd, effect) in ctx.cheat_rows.iter() {
+        draw_text(mesh, cmd, x0 + 26.0 * s, y, 1.7 * s, HUD_WHITE);
+        draw_text_right(mesh, effect, x0 + panel_w - 30.0 * s, y, 1.5 * s, HUD_GOLD);
+        y += row_h;
+    }
+
+    // Input line with a blinking cursor.
+    let line_y = y + 8.0 * s;
+    rect(
+        mesh,
+        x0 + 18.0 * s,
+        line_y - 5.0 * s,
+        x0 + panel_w - 18.0 * s,
+        line_y + 20.0 * s,
+        rgba(0.0, 0.0, 0.0, 0.55),
+    );
+    let cursor = if (ctx.elapsed * 2.0).fract() < 0.5 { "_" } else { "" };
+    let typed = format!("> {}{}", ctx.cheat_text, cursor);
+    draw_text(mesh, &typed, x0 + 28.0 * s, line_y, 2.0 * s, HUD_GREEN);
+
+    let hint = if ctx.cheat_message.is_empty() {
+        "TYPE A COMMAND + ENTER      ESC: CLOSE".to_string()
+    } else {
+        ctx.cheat_message.clone()
+    };
+    draw_text_shadow(
+        mesh,
+        &hint,
+        x0 + 22.0 * s,
+        y0 + panel_h - 30.0 * s,
+        1.5 * s,
+        if ctx.cheat_message.is_empty() { HUD_GOLD } else { HUD_GREEN },
+    );
 }
 
 /// The controls / settings panel.
@@ -820,6 +888,10 @@ mod tests {
             aim_target: Some((640.0, 300.0)),
             menu_rows: Vec::new(),
             rebinding: None,
+            cheat_open: false,
+            cheat_text: String::new(),
+            cheat_message: String::new(),
+            cheat_rows: &crate::game::Game::CHEATS,
         };
         draw(&hud, &ctx, &mut mesh, &mut radar);
         assert_eq!(radar.tri_count(), 2, "radar should be one quad");

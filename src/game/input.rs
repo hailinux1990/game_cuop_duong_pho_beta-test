@@ -23,9 +23,10 @@ pub enum Action {
     ToggleHud = 13,
     ToggleWeather = 14,
     Pause = 15,
+    Cheats = 16,
 }
 
-pub const ACTION_COUNT: usize = 16;
+pub const ACTION_COUNT: usize = 17;
 
 pub const ALL_ACTIONS: [Action; ACTION_COUNT] = [
     Action::Forward,
@@ -44,6 +45,7 @@ pub const ALL_ACTIONS: [Action; ACTION_COUNT] = [
     Action::ToggleHud,
     Action::ToggleWeather,
     Action::Pause,
+    Action::Cheats,
 ];
 
 impl Action {
@@ -70,6 +72,7 @@ impl Action {
             Action::ToggleHud => "TOGGLE HUD",
             Action::ToggleWeather => "CHANGE WEATHER",
             Action::Pause => "PAUSE / SETTINGS",
+            Action::Cheats => "CHEAT CONSOLE",
         }
     }
 
@@ -91,6 +94,7 @@ impl Action {
             Action::ToggleHud => "KeyH",
             Action::ToggleWeather => "KeyT",
             Action::Pause => "Escape",
+            Action::Cheats => "Backquote",
         }
     }
 
@@ -118,6 +122,7 @@ impl Action {
                 | Action::ToggleHud
                 | Action::ToggleWeather
                 | Action::Pause
+                | Action::Cheats
         )
     }
 }
@@ -131,6 +136,33 @@ pub enum KeyResult {
     Consumed,
     /// Not bound to anything.
     None,
+}
+
+/// Map a typing key code to the character it produces, for the cheat console.
+pub fn code_to_char(code: &str) -> Option<char> {
+    if let Some(rest) = code.strip_prefix("Key") {
+        let ch = rest.chars().next()?;
+        return Some(ch.to_ascii_lowercase());
+    }
+    if let Some(rest) = code.strip_prefix("Digit") {
+        return rest.chars().next();
+    }
+    match code {
+        "Space" => Some(' '),
+        "Minus" => Some('-'),
+        "Period" => Some('.'),
+        "Numpad0" => Some('0'),
+        "Numpad1" => Some('1'),
+        "Numpad2" => Some('2'),
+        "Numpad3" => Some('3'),
+        "Numpad4" => Some('4'),
+        "Numpad5" => Some('5'),
+        "Numpad6" => Some('6'),
+        "Numpad7" => Some('7'),
+        "Numpad8" => Some('8'),
+        "Numpad9" => Some('9'),
+        _ => None,
+    }
 }
 
 /// Turn a raw DOM key code into something readable on the settings screen.

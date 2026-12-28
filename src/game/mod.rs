@@ -14,7 +14,7 @@ use crate::world::gen::generate;
 use crate::world::{self, is_water, World};
 
 use combat::{weapon, WeaponKind, WEAPONS};
-use input::{Action, Bindings, KeyResult, ALL_ACTIONS};
+use input::{code_to_char, Action, Bindings, KeyResult, ALL_ACTIONS};
 use entities::*;
 use mission::Mission;
 
@@ -195,6 +195,12 @@ pub struct Game {
     pub aim_target: Option<Vec3>,
     /// Bumped whenever the key bindings change, so the shell can persist them.
     pub bindings_version: u32,
+    /// Cheat console (` opens it; typing a command and Enter runs it).
+    pub cheat_open: bool,
+    pub cheat_text: String,
+    /// Result of the last cheat, shown for a couple of seconds.
+    pub cheat_message: String,
+    pub cheat_message_t: f32,
 }
 
 impl Game {
@@ -248,6 +254,10 @@ impl Game {
             rebinding: None,
             aim_target: None,
             bindings_version: 0,
+            cheat_open: false,
+            cheat_text: String::new(),
+            cheat_message: String::new(),
+            cheat_message_t: 0.0,
         };
         game.spray = game.find_spray();
         game.spawn_city_life();
@@ -446,8 +456,9 @@ impl Game {
     // -----------------------------------------------------------------
 
     pub fn update(&mut self, dt: f32, input: &InputState) {
+        self.cheat_message_t = (self.cheat_message_t - dt).max(0.0);
         let dt = clamp(dt, 0.0, 0.05);
-        if dt <= 0.0 || self.menu_open {
+        if dt <= 0.0 || self.menu_open || self.cheat_open {
             return;
         }
         self.elapsed += dt;
@@ -591,7 +602,7 @@ impl Game {
             };
         }
 
-        if is_water(pos.x, pos.z) {
+        if is_water(pos.x, pos.z) && world::bridge_deck(pos.x, pos.z).is_none() {
             self.player.in_water = true;
             vel.y = 0.0;
             pos.y = move_toward(pos.y, -0.55, 4.0 * dt);
@@ -737,7 +748,7 @@ impl Game {
         p.x = rx;
         p.z = rz;
         p.y = world::ground_y(p.x, p.z).unwrap_or(0.0);
-        if is_water(p.x, p.z) {
+        if world::is_open_water(p.x, p.z) {
             p = car.pos;
         }
         self.player.pos = p;
@@ -1328,6 +1339,50 @@ impl Game {
         }
     }
 
+    /// The cheat commands offered by the console, with a short description.
+    pub const CHEATS: [(&'static str, &'static str); 4] = [
+        ("health", "FULL HEALTH"),
+        ("armor", "FULL ARMOR"),
+        ("reload", "FULL WEAPONS & AMMO"),
+        ("leavemealone", "CLEAR WANTED"),
+    ];
+
+    /// Run a cheat by name. Returns `false` for an unknown command.
+    pub fn apply_cheat(&mut self, name: &str) -> bool {
+        match name {
+            "health" => {
+                self.player.health = 100.0;
+                self.player.dead = false;
+                self.player.respawn_t = 0.0;
+            }
+            "armor" => {
+                self.player.armor = 100.0;
+            }
+            "reload" => {
+                for slot in 0..WEAPONS.len() {
+                    let w = *weapon(slot);
+                    if combat::uses_ammo(slot) {
+                        self.player.ammo[slot] = w.mag;
+                        self.player.reserve[slot] = w.reserve;
+                    }
+                }
+                self.player.reload_t = 0.0;
+            }
+            "leavemealone" => {
+                self.wanted = 0.0;
+                for n in self.npcs.iter_mut() {
+                    if n.kind == NpcKind::Cop {
+                        n.state = NpcState::Patrol;
+                        n.target_npc = None;
+                    }
+                }
+                self.lock = None;
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// Number of rows in the settings menu (one per action, plus "reset").
     pub const MENU_LEN: usize = input::ACTION_COUNT + 1;
 
@@ -1357,6 +1412,42 @@ impl Game {
 
     /// Resolve a raw key event through the bindings and the settings menu.
     pub fn map_key(&mut self, code: &str, down: bool) -> KeyResult {
+        // 0. The cheat console swallows typing.
+        if self.cheat_open {
+            if down {
+                match code {
+                    "Escape" => {
+                        self.cheat_open = false;
+                        self.cheat_text.clear();
+                    }
+                    "Enter" | "NumpadEnter" => {
+                        let cmd = self.cheat_text.trim().to_ascii_lowercase();
+                        self.cheat_text.clear();
+                        if cmd.is_empty() {
+                            self.cheat_open = false;
+                        } else if self.apply_cheat(&cmd) {
+                            self.cheat_message = format!("APPLIED: {cmd}");
+                            self.cheat_message_t = 2.5;
+                        } else {
+                            self.cheat_message = format!("UNKNOWN COMMAND: {cmd}");
+                            self.cheat_message_t = 2.5;
+                        }
+                    }
+                    "Backspace" => {
+                        self.cheat_text.pop();
+                    }
+                    other => {
+                        if let Some(ch) = code_to_char(other) {
+                            if self.cheat_text.len() < 24 {
+                                self.cheat_text.push(ch);
+                            }
+                        }
+                    }
+                }
+            }
+            return KeyResult::Consumed;
+        }
+
         // 1. Waiting for the player to press the replacement key.
         if let Some(action) = self.rebinding {
             if down {
@@ -1393,6 +1484,15 @@ impl Game {
                     self.menu_sel = 0;
                 }
                 // The menu owns the pause key; nothing reaches gameplay.
+                KeyResult::Consumed
+            }
+            Some(Action::Cheats) => {
+                if down {
+                    self.cheat_open = true;
+                    self.cheat_text.clear();
+                    self.cheat_message.clear();
+                    self.menu_open = false;
+                }
                 KeyResult::Consumed
             }
             Some(a) => KeyResult::Action(a),
@@ -2607,6 +2707,130 @@ mod tests {
         });
         g.update(1.0 / 60.0, &InputState::default());
         assert!(g.player.armor >= 45.0, "armour pickup did not count: {}", g.player.armor);
+    }
+
+    /// Type a command into the cheat console.
+    fn type_cheat(g: &mut Game, cmd: &str) {
+        for ch in cmd.chars() {
+            let code = format!("Key{}", ch.to_ascii_uppercase());
+            g.map_key(&code, true);
+        }
+        g.map_key("Enter", true);
+    }
+
+    #[test]
+    fn the_backquote_key_opens_the_cheat_console() {
+        let mut g = Game::new(5);
+        assert!(!g.cheat_open);
+        assert!(matches!(g.map_key("Backquote", true), KeyResult::Consumed));
+        assert!(g.cheat_open, "` should open the cheat console");
+        // While open, movement keys are swallowed as text.
+        g.map_key("KeyW", true);
+        assert_eq!(g.cheat_text, "w");
+        g.map_key("Escape", true);
+        assert!(!g.cheat_open);
+        assert!(g.cheat_text.is_empty());
+    }
+
+    #[test]
+    fn cheat_health_and_armor_fill_the_bars() {
+        let mut g = Game::new(5);
+        g.player.health = 12.0;
+        g.player.armor = 0.0;
+        g.map_key("Backquote", true);
+        type_cheat(&mut g, "health");
+        assert_eq!(g.player.health, 100.0, "health cheat");
+        type_cheat(&mut g, "armor");
+        assert_eq!(g.player.armor, 100.0, "armor cheat");
+    }
+
+    #[test]
+    fn cheat_reload_fills_every_weapon() {
+        let mut g = Game::new(5);
+        for slot in 2..WEAPONS.len() {
+            if combat::uses_ammo(slot) {
+                g.player.ammo[slot] = 0;
+                g.player.reserve[slot] = 0;
+            }
+        }
+        g.map_key("Backquote", true);
+        type_cheat(&mut g, "reload");
+        for slot in 2..WEAPONS.len() {
+            if combat::uses_ammo(slot) {
+                let w = *weapon(slot);
+                assert_eq!(g.player.ammo[slot], w.mag, "slot {slot} magazine");
+                assert_eq!(g.player.reserve[slot], w.reserve, "slot {slot} reserve");
+            }
+        }
+    }
+
+    #[test]
+    fn cheat_leavemealone_clears_the_wanted_level() {
+        let mut g = Game::new(5);
+        g.wanted = 4.0;
+        g.map_key("Backquote", true);
+        type_cheat(&mut g, "leavemealone");
+        assert_eq!(g.wanted, 0.0);
+        assert!(g.apply_cheat("armor"));
+        assert!(!g.apply_cheat("nope"), "unknown cheats must be rejected");
+    }
+
+    #[test]
+    fn the_cheat_console_pauses_the_world() {
+        let mut g = Game::new(5);
+        g.map_key("Backquote", true);
+        let before = g.clock;
+        for _ in 0..60 {
+            g.update(1.0 / 60.0, &InputState::default());
+        }
+        assert_eq!(g.clock, before, "the world kept running while typing a cheat");
+    }
+
+    #[test]
+    fn the_hero_can_walk_onto_a_bridge() {
+        let mut g = Game::new(9);
+        // Staunton bank right beside the z = 0 bridge.
+        g.player.pos = Vec3::new(-116.0, 0.0, 0.0);
+        g.camera.yaw = 0.0;
+        let mut input = InputState::default();
+        input.strafe = 1.0; // screen-right is -X: toward the channel
+        let mut max_y = 0.0f32;
+        for _ in 0..420 {
+            g.update(1.0 / 60.0, &input);
+            max_y = max_y.max(g.player.pos.y);
+        }
+        assert!(
+            g.player.pos.x < -130.0,
+            "never got onto the bridge: x={} y={}",
+            g.player.pos.x, g.player.pos.y
+        );
+        assert!(max_y > 0.5, "never climbed the deck: max y={max_y}");
+        assert!(!g.player.in_water, "the bridge was treated as open water");
+    }
+
+    #[test]
+    fn a_car_can_drive_onto_a_bridge() {
+        let mut g = Game::new(12);
+        // Put the hero in a car just east of the bridge, pointing west.
+        let ci = 0;
+        g.player.pos = g.cars[ci].pos;
+        g.try_enter_car();
+        let ci = g.player.car.expect("failed to enter a car");
+        g.cars[ci].pos = Vec3::new(-116.0, 0.0, 0.0);
+        // yaw = -PI/2 points along -X.
+        g.cars[ci].yaw = -std::f32::consts::FRAC_PI_2;
+        g.camera.yaw = g.cars[ci].yaw;
+        let mut input = InputState::default();
+        input.forward = 1.0;
+        for _ in 0..180 {
+            g.update(1.0 / 60.0, &input);
+        }
+        assert!(
+            g.cars[ci].pos.x < -130.0,
+            "car could not cross onto the bridge: x={}",
+            g.cars[ci].pos.x
+        );
+        assert!(g.cars[ci].pos.y > 0.3, "car stayed at water level: y={}", g.cars[ci].pos.y);
     }
 
     #[test]

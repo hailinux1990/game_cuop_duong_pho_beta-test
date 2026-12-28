@@ -296,6 +296,21 @@ mod imp {
             menu: true,
         },
         Scene {
+            name: "cheat",
+            hour: 18.0,
+            weather: Weather::Clear,
+            at: Some(Vec3::new(0.0, 0.0, 88.0)),
+            cam_yaw: 0.7,
+            cam_pitch: 0.26,
+            cam_dist: 8.5,
+            in_car: false,
+            warmup: 40,
+            wanted: 0.0,
+            closeup: false,
+            aim: false,
+            menu: false,
+        },
+        Scene {
             name: "shootout",
             hour: 20.0,
             weather: Weather::Clear,
@@ -327,6 +342,7 @@ mod imp {
         let mut aim_demo = false;
         let mut no_aim = false;
         let mut no_weapon = false;
+        let mut open_cheat = false;
 
         let mut i = 1;
         while i < args.len() {
@@ -351,6 +367,7 @@ mod imp {
                 "--aim" => aim_demo = true,
                 "--noaim" => no_aim = true,
                 "--noweapon" => no_weapon = true,
+                "--cheat" => open_cheat = true,
                 "--width" => {
                     i += 1;
                     width = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(width);
@@ -535,6 +552,11 @@ mod imp {
             if no_weapon {
                 app.game.player.weapon = 0;
             }
+            if open_cheat {
+                app.game.cheat_open = true;
+                app.game.cheat_text = "armor".to_string();
+            }
+            if open_cheat || scene.name == "cheat" { app.game.cheat_open = true; app.game.cheat_text = "armor".to_string(); }
             if open_menu || scene.menu {
                 app.game.menu_open = true;
                 app.game.menu_sel = 0;
