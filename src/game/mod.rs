@@ -435,7 +435,7 @@ impl Game {
             self.camera.pitch.sin(),
             -self.camera.yaw.cos() * self.camera.pitch.cos(),
         ) * self.camera.dist;
-        let right = Vec3::new(self.camera.yaw.cos(), 0.0, -self.camera.yaw.sin());
+        let right = Vec3::new(-self.camera.yaw.cos(), 0.0, self.camera.yaw.sin());
         let shift = right * self.camera.shoulder;
         self.camera.target = pivot + shift;
         self.camera.pos = pivot + off + shift;
@@ -548,7 +548,9 @@ impl Game {
     fn player_on_foot(&mut self, dt: f32, input: &InputState) {
         let cam_yaw = self.camera.yaw;
         let fwd = Vec3::from_yaw(cam_yaw);
-        let right = Vec3::new(fwd.z, 0.0, -fwd.x);
+        // Screen-right is `cross(forward, up)`, i.e. (-fz, 0, fx): with the
+        // camera looking along +Z, +X is on the LEFT of the screen.
+        let right = Vec3::new(-fwd.z, 0.0, fwd.x);
 
         let mut wish = fwd * input.forward + right * input.strafe;
         let mag = wish.len();
@@ -642,7 +644,10 @@ impl Game {
         };
 
         let mut car = self.cars[idx].clone();
-        let crashed = drive_car(&self.world, &mut car, input.forward, input.strafe, input.jump, dt);
+        // `drive_car` turns toward +yaw when `steer` is positive, and +yaw is
+        // screen-left once the camera sits behind the car. Negate so "right"
+        // on the keyboard really turns right.
+        let crashed = drive_car(&self.world, &mut car, input.forward, -input.strafe, input.jump, dt);
         self.cars[idx] = car;
         if crashed {
             self.sounds.push(Sound::CarCrash);
@@ -685,6 +690,8 @@ impl Game {
             }
         }
         self.cars[i].role = CarRole::Player;
+        // Start the chase camera behind the car straight away.
+        self.camera.yaw = self.cars[i].yaw;
         // The driver bails out beside the door and runs for it.
         if self.cars[i].driver_look.take().is_some() {
             let cpos = self.cars[i].pos;
@@ -2090,6 +2097,16 @@ impl Game {
         self.camera.yaw -= input.mouse_dx * CAM_SENS_X;
         self.camera.pitch = clamp(self.camera.pitch + input.mouse_dy * CAM_SENS_Y, PITCH_MIN, PITCH_MAX);
 
+        // While driving the camera swings round behind the car, so pressing
+        // "forward" always sends the car away from the camera instead of
+        // towards it. Moving the mouse takes over for a moment.
+        if let Some(ci) = self.player.car {
+            if ci < self.cars.len() && input.mouse_dx.abs() < 0.5 {
+                let want = self.cars[ci].yaw;
+                self.camera.yaw = approach_angle(self.camera.yaw, want, 3.4 * dt);
+            }
+        }
+
         let sniping = self.player.weapon == combat::SNIPER_SLOT && input.aim && self.player.car.is_none();
         self.camera.scope = move_toward(self.camera.scope, if sniping { 1.0 } else { 0.0 }, dt * 5.0);
 
@@ -2120,7 +2137,7 @@ impl Game {
             && self.camera.scope < 0.5;
         let want_shoulder = if armed { 0.72 } else { 0.0 };
         self.camera.shoulder = lerp(self.camera.shoulder, want_shoulder, clamp(dt * 9.0, 0.0, 1.0));
-        let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+        let right = Vec3::new(-yaw.cos(), 0.0, yaw.sin());
         let shift = right * self.camera.shoulder;
 
         // Pull the camera in when a building is in the way.
@@ -2509,11 +2526,12 @@ mod tests {
     #[test]
     fn the_hero_faces_the_direction_of_travel() {
         let mut g = Game::new(77);
+        // With the camera looking along +Z, screen-right is -X.
         let dirs: [(f32, f32, f32); 4] = [
             (1.0, 0.0, 0.0),
             (-1.0, 0.0, std::f32::consts::PI),
-            (0.0, 1.0, std::f32::consts::FRAC_PI_2),
-            (0.0, -1.0, -std::f32::consts::FRAC_PI_2),
+            (0.0, 1.0, -std::f32::consts::FRAC_PI_2),
+            (0.0, -1.0, std::f32::consts::FRAC_PI_2),
         ];
         for (fwd, strafe, expected) in dirs {
             g.player.pos = g.world.spawn;
@@ -2589,6 +2607,84 @@ mod tests {
         });
         g.update(1.0 / 60.0, &InputState::default());
         assert!(g.player.armor >= 45.0, "armour pickup did not count: {}", g.player.armor);
+    }
+
+    #[test]
+    fn pressing_right_moves_the_hero_screen_right() {
+        let mut g = Game::new(5);
+        g.camera.yaw = 0.0; // camera looks along +Z
+        let start = g.player.pos;
+        let mut input = InputState::default();
+        input.strafe = 1.0;
+        for _ in 0..30 {
+            g.update(1.0 / 60.0, &input);
+        }
+        assert!(
+            g.player.pos.x < start.x - 0.4,
+            "strafe right should move toward screen-right (-X), ended at x={}",
+            g.player.pos.x
+        );
+    }
+
+    #[test]
+    fn pressing_right_steers_the_car_screen_right() {
+        let mut g = Game::new(31);
+        g.player.pos = g.cars[0].pos;
+        g.try_enter_car();
+        let ci = g.player.car.expect("failed to enter a car");
+        // Point the car along +Z and put the camera behind it.
+        g.cars[ci].yaw = 0.0;
+        g.camera.yaw = 0.0;
+        let mut input = InputState::default();
+        input.forward = 1.0;
+        input.strafe = 1.0;
+        for _ in 0..40 {
+            g.update(1.0 / 60.0, &input);
+        }
+        assert!(
+            g.cars[ci].yaw < -0.05,
+            "steering right should lower yaw, got {}",
+            g.cars[ci].yaw
+        );
+    }
+
+    #[test]
+    fn the_camera_settles_behind_a_driven_car() {
+        let mut g = Game::new(41);
+        g.player.pos = g.cars[0].pos;
+        g.try_enter_car();
+        let ci = g.player.car.expect("failed to enter a car");
+        g.cars[ci].yaw = 0.0;
+        g.camera.yaw = 2.5; // looking the other way
+        let mut input = InputState::default();
+        input.forward = 1.0;
+        for _ in 0..120 {
+            g.update(1.0 / 60.0, &input);
+        }
+        let err = angle_delta(g.camera.yaw, g.cars[ci].yaw).abs();
+        assert!(err < 0.3, "camera did not follow the car: err {err}");
+    }
+
+    #[test]
+    fn pressing_forward_drives_the_car_the_way_it_faces() {
+        let mut g = Game::new(17);
+        g.player.pos = g.cars[0].pos;
+        g.try_enter_car();
+        let ci = g.player.car.expect("failed to enter a car");
+        g.cars[ci].yaw = 0.0; // facing +Z
+        g.camera.yaw = 0.0;
+        let before = g.cars[ci].pos;
+        let mut input = InputState::default();
+        input.forward = 1.0;
+        for _ in 0..40 {
+            g.update(1.0 / 60.0, &input);
+        }
+        assert!(
+            g.cars[ci].pos.z > before.z + 1.0,
+            "forward should drive along +Z, z went {} -> {}",
+            before.z,
+            g.cars[ci].pos.z
+        );
     }
 
     #[test]

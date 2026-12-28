@@ -512,7 +512,7 @@ mod imp {
                     }
                 }
                 if let Some((_, i, want)) = pick {
-                    let npc = app.game.npcs[i].pos;
+                    let _npc = app.game.npcs[i].pos;
                     app.game.player.pos = want;
                     app.game.player.vel = Vec3::ZERO;
                     app.game.player.weapon = 2;

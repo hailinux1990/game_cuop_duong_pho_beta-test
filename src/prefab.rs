@@ -396,10 +396,11 @@ pub fn emit_ped(mb: &mut MeshBuilder, look: &PedLook, pos: Vec3, yaw: f32, pose:
 /// player can see when stealing the car.
 pub fn emit_driver(dm: &mut DynMesh, look: &PedLook, car_pos: Vec3, car_yaw: f32, car_height: f32) {
     let f = Vec3::from_yaw(car_yaw);
+    // Screen-right when facing +Z is -X, so the car's LEFT side is +X.
     let right = Vec3::new(f.z, 0.0, -f.x);
-    // Driver seat: left-hand side, just ahead of the cabin centre.
+    // Driver seat: left-hand side (US cars), just ahead of the cabin centre.
     let seat = car_pos
-        + right * -0.38
+        + right * 0.38
         + f * 0.18
         + Vec3::new(0.0, 0.94 * car_height - 1.72, 0.0);
     let pose = PedPose {

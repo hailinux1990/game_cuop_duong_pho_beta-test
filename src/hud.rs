@@ -769,6 +769,25 @@ mod tests {
     }
 
     #[test]
+    fn screen_right_when_the_camera_looks_along_plus_z() {
+        // Camera sits behind the origin looking down +Z, like the default chase cam.
+        let vp = Mat4::perspective(1.0, 1.5, 0.1, 100.0).mul(Mat4::look_at(
+            Vec3::new(0.0, 0.0, -10.0),
+            Vec3::ZERO,
+            Vec3::UP,
+        ));
+        let plus_x = project(&vp, Vec3::new(1.0, 0.0, 0.0), 800.0, 600.0).unwrap();
+        let minus_x = project(&vp, Vec3::new(-1.0, 0.0, 0.0), 800.0, 600.0).unwrap();
+        // Whichever lands at the larger pixel x is on the player's right.
+        assert!(
+            minus_x.0 > plus_x.0,
+            "-X should be screen-right when looking along +Z (got +X at {}, -X at {})",
+            plus_x.0,
+            minus_x.0
+        );
+    }
+
+    #[test]
     fn radar_only_emits_textured_geometry() {
         let mut mesh = MeshBuilder::new();
         let mut radar = MeshBuilder::new();

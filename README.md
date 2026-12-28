@@ -86,7 +86,7 @@ hoàng hôn cam-đỏ → đêm.
 
 | Phím | Hành động |
 |---|---|
-| **WASD** / mũi tên | di chuyển theo hướng camera |
+| **WASD** / mũi tên | di chuyển theo hướng camera (**←/→** sang đúng bên trên màn hình) |
 | **Shift** | chạy |
 | **Space** | nhảy (khi đang lái xe: **phanh tay**) |
 | **Ctrl** | lăn né đòn (bất tử trong lúc lăn) |
@@ -157,6 +157,9 @@ nút cảm ứng**.
   8 điểm tiếp tế giáp + máu), mỗi lần nhặt **+50 giáp**. Góc dưới-phải hiện **số giáp và số máu**.
 - **Xe cộ**: 10 loại (sedan, taxi vàng, muscle, sport, van, pickup, truck, LCPD, FBI, ambulance),
   lái arcade có trôi bánh, thân xe nghiêng khi cua, nhún khi tăng/phanh, bánh quay theo tốc độ.
+- **Lái xe đúng hướng**: vào xe là **camera tự vòng ra sau đuôi xe**, nên bấm **↑** là xe chạy
+  tới (rời xa camera), **↓** là lùi, **←/→** rẽ trái/phải đúng chiều trên màn hình. Di chuột vẫn
+  xoay camera tự do, thả chuột là camera bám lại sau xe.
 - **Xe trúng đạn**: bạn **không mất máu** khi ngồi trong xe — đạn ăn vào thân xe, xe tối dần rồi **nổ**.
 - **Nhiệm vụ luân phiên**: 🔫 *Dọn sạch băng đảng* → 🚗 *Lái xe tới điểm hẹn* → 📍 *Gặp liên lạc viên*,
   thưởng tiền + giáp + đạn, mục tiêu hiện trên radar.
